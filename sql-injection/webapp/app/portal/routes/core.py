@@ -10,46 +10,14 @@ bp = Blueprint("core", __name__)
 @bp.route("/")
 def index():
     if g.get("session", {}).get("user"):
-        return redirect(url_for("core.dashboard"))
+        return redirect(url_for("directory.search"))
     return render_template("index.html")
 
 
 @bp.route("/dashboard")
 def dashboard():
-    if not g.get("session", {}).get("user"):
-        return redirect(url_for("auth.login"))
-
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS n FROM directory")
-            n_people = cur.fetchone()["n"]
-            cur.execute("SELECT COUNT(DISTINCT department) AS n FROM directory")
-            n_depts = cur.fetchone()["n"]
-            cur.execute("SELECT COUNT(*) AS n FROM comments")
-            n_comments = cur.fetchone()["n"]
-            cur.execute(
-                "SELECT c.author, c.body, c.created_at, d.id AS rid, d.name "
-                "FROM comments c JOIN directory d ON d.id = c.record_id "
-                "ORDER BY c.created_at DESC LIMIT 5"
-            )
-            recent = cur.fetchall()
-            cur.execute(
-                "SELECT id, name, title, department FROM directory ORDER BY id DESC LIMIT 4"
-            )
-            newest = cur.fetchall()
-    finally:
-        conn.close()
-
-    return render_template(
-        "dashboard.html",
-        active_nav="dashboard",
-        n_people=n_people,
-        n_depts=n_depts,
-        n_comments=n_comments,
-        recent=recent,
-        newest=newest,
-    )
+    # No separate dashboard on a Q&A board -- the question list is the home page.
+    return redirect(url_for("directory.search"))
 
 
 @bp.route("/healthz")

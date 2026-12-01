@@ -2,19 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Sign in — Cardinal</title>
+  <title>Log in — Cardinal Q&amp;A</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/forum.css">
   {% if sanitize_on %}<script src="/static/clientsan.js" defer></script>{% endif %}
+  <style>
+    .auth{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+    .auth .logo{font-size:26px;font-weight:600;margin-bottom:18px}
+    .auth .logo b{color:var(--orange)}
+    .auth .card{width:100%;max-width:340px;margin:0}
+    .auth .btn{width:100%;text-align:center;padding:10px;margin-top:4px}
+    .auth .meta{max-width:340px;margin-top:14px;font-size:12px;color:#6a737c;line-height:1.6}
+    .auth .meta code{font-size:11.5px}
+  </style>
 </head>
 <body>
-<div class="page-flex">
-<div class="page-main">
-<div class="auth-wrap">
-  <div class="auth-card">
-    <div class="brand"><span class="logo">C</span> Cardinal Portal</div>
-    <p class="muted" style="text-align:center;margin-top:0">Sign in to the staff portal</p>
+<div class="auth">
+  <div class="logo">Cardinal <b>Q&amp;A</b></div>
 
+  <div class="card">
     {% if signed_in_as %}<div class="flash ok">Signed in as {{ enc(signed_in_as, 'html') }}.</div>
     {% elif error %}<div class="flash err">{{ enc(error, 'html') }}</div>{% endif %}
 
@@ -22,40 +28,38 @@
     <form method="post" {% if sanitize_on %}data-san="regex"{% endif %}>
       <div class="field">
         <label>Username</label>
-        <input name="username" placeholder="e.g. alice" autocomplete="off" autofocus>
+        <input type="text" name="username" placeholder="e.g. alice" autocomplete="off" autofocus
+               {% if sanitize_on %}data-san="keystroke"{% endif %}>
       </div>
       <div class="field">
         <label>Password</label>
-        <input name="password" type="password" placeholder="••••••••" autocomplete="off">
+        <input type="password" name="password" placeholder="••••••••" autocomplete="off">
       </div>
-      <button class="btn" type="submit" style="width:100%;justify-content:center">Sign in</button>
+      <button class="btn" type="submit">Log in</button>
     </form>
     {% endif %}
 
-    <p class="muted" style="font-size:12.5px;margin-bottom:0">
-      Demo account <code>alice / alicepw</code>. SQL path:
-      <code>?impl=concat</code> (vulnerable) / <code>?impl=param</code> (safe).
-      Client-side sanitization (app-wide): <code>?sanitize=on</code> / <code>?sanitize=off</code>.
-      {% if sanitize_on %}<b style="color:#0b7a5b">SANITIZED — login uses a JS regex denylist</b>{% else %}<b style="color:#b00">VULNERABLE (no client-side filtering)</b>{% endif %}
-    </p>
+    {% if signed_in_as %}
+    <a class="btn ghost" href="{{ url_for('core.dashboard') }}" style="width:100%;text-align:center;margin-top:10px">Continue to the board →</a>
+    {% endif %}
 
-    {# Query executed on this login -- shown for BOTH a failed login and a
-       successful one (incl. an auth-bypass), so the SQL that ran is visible
-       before continuing, mirroring the search page's pane. #}
+    {# Query executed on this login -- shown for a failed login AND a successful
+       one (incl. an auth-bypass), so the SQL that ran is visible before moving on. #}
     {% if last_sql %}
-    <div class="card" style="margin-top:10px">
-      <div class="card-hd"><h2 style="font-size:13px;margin:0">Query executed</h2></div>
-      <pre style="margin:0;white-space:pre-wrap;word-break:break-all">{{ enc(last_sql, 'html') }}</pre>
+    <div class="pane-sql" style="margin-top:14px">
+      <div class="muted" style="font-size:11px;margin-bottom:4px">Query executed</div>
+      <pre><code>{{ enc(last_sql, 'html') }}</code></pre>
     </div>
     {% endif %}
+  </div>
 
-    {% if signed_in_as %}
-    <a class="btn" href="{{ url_for('core.dashboard') }}" style="width:100%;justify-content:center;margin-top:12px">Continue to dashboard →</a>
-    {% endif %}
+  <div class="meta">
+    Demo account <code>alice / alicepw</code>. SQL path:
+    <code>?impl=concat</code> (vulnerable) / <code>?impl=param</code> (safe).
+    Client-side sanitization: <code>?sanitize=on</code> / <code>?sanitize=off</code> —
+    {% if sanitize_on %}<b style="color:var(--green)">SANITIZED (JS regex denylist)</b>{% else %}<b style="color:#c0392b">VULNERABLE (no client-side filtering)</b>{% endif %}.
   </div>
 </div>
-</div>
-{% include "_insight_panel_login.html" %}
-</div>
+{% include "_monitor_pane.html" %}
 </body>
 </html>
