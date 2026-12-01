@@ -140,8 +140,8 @@ def directory():
         else:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, name, title, department, email, phone, location "
-                    "FROM directory ORDER BY name LIMIT 100"
+                    "SELECT id, title, body, author, tags, score, created_at "
+                    "FROM questions ORDER BY score DESC LIMIT 100"
                 )
                 rows = cur.fetchall()
     except RaspBlocked as blocked:
@@ -194,7 +194,7 @@ def profile():
 
 # --- records + comments: stored values -------------------------------------
 
-@bp.route("/records/<int:record_id>", methods=["GET", "POST"])
+@bp.route("/questions/<int:record_id>", methods=["GET", "POST"])
 def record(record_id):
     conn = get_conn()
     try:
@@ -204,19 +204,19 @@ def record(record_id):
             data = _body()
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO comments (record_id, author, body) VALUES (%s, %s, %s)",
+                    "INSERT INTO answers (question_id, author, body) VALUES (%s, %s, %s)",
                     (record_id, author, data.get("body", "")),
                 )
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, name, title, department, email, phone, location "
-                "FROM directory WHERE id=%s",
+                "SELECT id, title, body, author, tags, score, created_at "
+                "FROM questions WHERE id=%s",
                 (record_id,),
             )
             rec = cur.fetchone()
             cur.execute(
-                "SELECT id, author, body, created_at FROM comments "
-                "WHERE record_id=%s ORDER BY created_at",
+                "SELECT id, author, body, score, accepted, created_at FROM answers "
+                "WHERE question_id=%s ORDER BY accepted DESC, score DESC, created_at",
                 (record_id,),
             )
             comment_rows = cur.fetchall()
@@ -224,8 +224,8 @@ def record(record_id):
         conn.close()
 
     if not rec:
-        return jsonify(error="record not found"), 404
-    return jsonify(record=rec, comments=list(comment_rows))
+        return jsonify(error="question not found"), 404
+    return jsonify(question=rec, answers=list(comment_rows))
 
 
 # --- settings: export + insecure-deserialization import --------------------

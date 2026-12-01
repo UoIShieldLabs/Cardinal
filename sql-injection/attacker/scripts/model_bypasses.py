@@ -92,5 +92,5 @@ print("  Point-not-watched (SECOND-ORDER): a boundary detector inspects the")
 print("  incoming value -- here just the string stored in `status`, which is benign:")
 stored = "zzz' UNION SELECT ... FROM users-- -"
 print(f"    detector on the STORED value at input: {'CAUGHT' if structural_detector(stored) else 'benign (MISSED)'}")
-print("    ...but the malicious query is built later from storage (the /myteam query),")
+print("    ...but the malicious query is built later from storage (the /feed query),")
 print("    which the input-boundary detector never inspects -> injection at use time.")

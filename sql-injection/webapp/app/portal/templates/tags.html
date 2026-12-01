@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Tags — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<h1>Tags</h1>
+<p class="muted" style="margin:0 0 16px">A tag is a keyword that categorizes a question.</p>
+<div class="grid3">
+  {% for name, n in tags %}
+  <div class="card" style="margin:0">
+    <a class="tag" href="/search?q={{ enc(name, 'uri') }}">{{ enc(name, 'html') }}</a>
+    <div class="muted" style="font-size:12px;margin-top:8px">{{ n }} question{{ '' if n == 1 else 's' }}</div>
+  </div>
+  {% else %}
+  <div class="empty">No tags yet.</div>
+  {% endfor %}
+</div>
+{% endblock %}

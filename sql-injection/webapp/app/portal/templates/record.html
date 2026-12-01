@@ -1,46 +1,65 @@
 {% extends "base.html" %}
-{% block title %}{% if record %}{{ record.name }}{% else %}Record{% endif %} — Cardinal{% endblock %}
-{% block crumbs %}<a href="/search">Directory</a> / <b>{% if record %}{{ enc(record.name, 'html') }}{% else %}Not found{% endif %}</b>{% endblock %}
+{% from "base.html" import post_body with context %}
+{% block title %}{% if question %}{{ question.title }}{% else %}Question{% endif %} — Cardinal Q&amp;A{% endblock %}
 {% block body %}
-{% if not record %}
-  <div class="card"><div class="empty">Record not found.</div></div>
+{% if not question %}
+  <div class="empty">Question not found.</div>
 {% else %}
-<div class="card">
-  <div class="person" style="gap:16px">
-    <span class="avatar lg" style="background: {{ avatar_color(record.name) }}">{{ enc(initials(record.name), 'html') }}</span>
-    <div>
-      <h1 style="margin:0">{{ enc(record.name, 'html') }}</h1>
-      <p class="muted" style="margin:2px 0">{{ enc(record.title, 'html') }} · <span class="pill gray">{{ enc(record.department, 'html') }}</span></p>
-      <div class="tb-banner">
-        <span class="chip">✉ {{ enc(record.email, 'html') }}</span>
-        <span class="chip">☎ {{ enc(record.phone, 'html') }}</span>
-        <span class="chip">📍 {{ enc(record.location, 'html') }}</span>
-      </div>
+<div class="qhead">
+  <h1>{{ enc(question.title, 'html') }}</h1>
+  <div class="sub">Asked {{ question.created_at }} · Active today · Viewed {{ (question.score or 0) * 7 + 12 }} times</div>
+</div>
+
+<div class="post">
+  <div class="votes">
+    <div class="arrow">▲</div>
+    <div class="count">{{ enc(question.score, 'html') }}</div>
+    <div class="arrow">▼</div>
+  </div>
+  <div class="postbody">
+    {# Stored-XSS sink: question body (prose runs through the toggle-aware encoder). #}
+    {{ post_body(question.body) }}
+    <div class="qmeta" style="margin-top:14px">
+      {% for t in (question.tags or '').split(',') if t %}<a class="tag" href="/tags">{{ enc(t.strip(), 'html') }}</a>{% endfor %}
+      <span class="who-card" style="margin-left:auto">
+        asked by
+        <span class="avatar" style="background: {{ avatar_color(question.author) }}">{{ enc(initials(question.author), 'html') }}</span>
+        <a href="/users">{{ enc(question.author, 'html') }}</a>
+      </span>
     </div>
   </div>
 </div>
 
-<div class="card">
-  <div class="card-hd"><h2>Comments</h2><span class="pill">{{ comments|length }}</span></div>
-  {% for c in comments %}
-    <!-- Stored-XSS sink: comment body rendered to every viewer, in HTML-body
-         and attribute contexts. -->
-    <div class="comment" title="by {{ enc(c.author, 'attr') }}">
-      <span class="avatar sm" style="background: {{ avatar_color(c.author) }}">{{ enc(initials(c.author), 'html') }}</span>
-      <div class="body">
-        <div><strong>{{ enc(c.author, 'html') }}</strong>
-             <span class="muted" style="font-size:12px">{{ c.created_at }}</span></div>
-        <div>{{ enc(c.body, 'html') }}</div>
-      </div>
+<div class="ans-hd"><h2 style="margin:0">{{ answers|length }} Answer{{ '' if answers|length == 1 else 's' }}</h2></div>
+{% for a in answers %}
+<div class="post answer {{ 'accepted' if a.accepted }}" title="by {{ enc(a.author, 'attr') }}">
+  <div class="votes">
+    <div class="arrow">▲</div>
+    <div class="count">{{ enc(a.score, 'html') }}</div>
+    <div class="arrow">▼</div>
+    {% if a.accepted %}<div class="acc" title="Accepted">✓</div>{% endif %}
+  </div>
+  <div class="postbody">
+    {# Stored-XSS sink: answer body. On a Q&A board these routinely contain SQL/code. #}
+    {{ post_body(a.body) }}
+    <div class="who-card" style="margin-top:14px">
+      answered by
+      <span class="avatar" style="background: {{ avatar_color(a.author) }}">{{ enc(initials(a.author), 'html') }}</span>
+      {{ enc(a.author, 'html') }} · {{ a.created_at }}
     </div>
-  {% else %}
-    <div class="empty">No comments yet. Be the first.</div>
-  {% endfor %}
-
-  <form method="post" style="margin-top:16px">
-    <div class="field"><textarea name="body" rows="3" placeholder="Add a comment…"{% if sanitize_on %} data-san="keystroke"{% endif %}></textarea></div>
-    <button class="btn" type="submit">Post comment</button>
-  </form>
+  </div>
 </div>
+{% else %}
+<div class="empty">No answers yet. Be the first to answer.</div>
+{% endfor %}
+
+<h2 style="margin:26px 0 8px">Your Answer</h2>
+<form method="post">
+  <div class="field">
+    <div class="hint">Code and SQL are welcome — wrap code in triple backticks (```).</div>
+    <textarea name="body" rows="6" placeholder="Write your answer…"{% if sanitize_on %} data-san="keystroke"{% endif %}></textarea>
+  </div>
+  <button class="btn" type="submit">Post Your Answer</button>
+</form>
 {% endif %}
 {% endblock %}

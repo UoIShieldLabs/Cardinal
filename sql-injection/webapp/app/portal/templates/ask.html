@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Ask a Question — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<h1>Ask a public question</h1>
+<form method="post">
+  <div class="card">
+    <div class="field">
+      <label>Title</label>
+      <div class="hint">Be specific and imagine you're asking another person.</div>
+      <input type="text" name="title" placeholder="e.g. How do I bind a parameter in PyMySQL?"
+             {% if sanitize_on %}data-san="keystroke"{% endif %}>
+    </div>
+    <div class="field">
+      <label>Body</label>
+      <div class="hint">Include all the information. Wrap code and SQL in triple backticks (```).</div>
+      <textarea name="body" rows="10" placeholder="Describe your problem…&#10;&#10;```sql&#10;SELECT * FROM users WHERE name = ?&#10;```"{% if sanitize_on %} data-san="keystroke"{% endif %}></textarea>
+    </div>
+    <div class="field">
+      <label>Tags</label>
+      <div class="hint">Comma-separated, e.g. <code>sql, python, security</code></div>
+      <input type="text" name="tags" placeholder="sql, python"{% if sanitize_on %} data-san="keystroke"{% endif %}>
+    </div>
+  </div>
+  <button class="btn" type="submit">Post your question</button>
+</form>
+{% endblock %}

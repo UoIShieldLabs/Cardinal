@@ -1,45 +1,45 @@
 {% extends "base.html" %}
-{% block title %}My Profile — Cardinal{% endblock %}
-{% block crumbs %}<a href="/dashboard">Home</a> / <b>My Profile</b>{% endblock %}
+{% block title %}My Profile — Cardinal Q&amp;A{% endblock %}
 {% block body %}
 <h1>My profile</h1>
-<p class="page-sub">Update how you appear across the portal.</p>
+<p class="muted" style="margin:0 0 16px">How you appear across the board.</p>
 
-<div class="grid cols-2">
-  <div class="card">
-    <div class="card-hd"><h2>Edit details</h2></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
+  <div class="card" style="margin:0">
+    <h2 style="font-size:16px">Edit details</h2>
     <form method="post">
       <div class="field"><label>Display name</label>
-        <input name="display_name" value="{{ enc(profile.display_name, 'attr') }}"{% if sanitize_on %} data-san="keystroke"{% endif %}></div>
-      <div class="field"><label>Status</label>
-        <input name="status" value="{{ enc(profile.status, 'attr') }}" placeholder="e.g. available"{% if sanitize_on %} data-san="keystroke"{% endif %}></div>
+        <input type="text" name="display_name" value="{{ enc(profile.display_name, 'attr') }}"{% if sanitize_on %} data-san="keystroke"{% endif %}></div>
+      <div class="field"><label>Followed tags</label>
+        <div class="hint">Shown as your status; drives your “My Feed”.</div>
+        <input type="text" name="status" value="{{ enc(profile.status, 'attr') }}" placeholder="e.g. sql, python"{% if sanitize_on %} data-san="keystroke"{% endif %}></div>
       <div class="field"><label>Homepage</label>
-        <input name="homepage" value="{{ enc(profile.homepage, 'attr') }}" placeholder="https://…"{% if sanitize_on %} data-san="keystroke"{% endif %}></div>
+        <input type="text" name="homepage" value="{{ enc(profile.homepage, 'attr') }}" placeholder="https://…"{% if sanitize_on %} data-san="keystroke"{% endif %}></div>
       <div class="field"><label>Bio</label>
         <textarea name="bio" rows="4"{% if sanitize_on %} data-san="keystroke"{% endif %}>{{ enc(profile.bio, 'html') }}</textarea></div>
       <button class="btn" type="submit">Save changes</button>
     </form>
   </div>
 
-  <div class="card">
-    <div class="card-hd"><h2>Preview</h2></div>
+  <div class="card" style="margin:0">
+    <h2 style="font-size:16px">Preview</h2>
     <!-- Stored-XSS sinks: each saved field rendered into a different context. -->
-    <div class="person" style="gap:14px;margin-bottom:14px">
-      <!-- Attribute context (alt) + derived initials -->
-      <span class="avatar lg" style="background: {{ avatar_color(profile.username) }}"
+    <div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">
+      <!-- Attribute context (title) + derived initials -->
+      <span class="avatar" style="width:46px;height:46px;font-size:17px;background: {{ avatar_color(profile.username) }}"
             title="{{ enc(profile.display_name, 'attr') }}">{{ enc(initials(profile.display_name or profile.username), 'html') }}</span>
       <div>
         <!-- HTML body -->
-        <h2 style="margin:0">{{ enc(profile.display_name, 'html') }}</h2>
-        <p class="muted" style="margin:2px 0">{{ enc(profile.title, 'html') }}
-           {% if profile.department %}· <span class="pill gray">{{ enc(profile.department, 'html') }}</span>{% endif %}</p>
-        <span class="pill green" id="status-pill">status…</span>
+        <div style="font-size:17px">{{ enc(profile.display_name, 'html') }}</div>
+        <div class="muted" style="font-size:12px">{{ enc(profile.title, 'html') }}
+          {% if profile.department %} · {{ enc(profile.department, 'html') }}{% endif %}</div>
+        <span class="tag" id="status-pill">status…</span>
       </div>
     </div>
     <!-- HTML body -->
     <p>{{ enc(profile.bio, 'html') }}</p>
     <!-- URI context -->
-    <p><a href="{{ enc(profile.homepage, 'uri') }}">{{ enc(profile.homepage, 'html') }}</a></p>
+    {% if profile.homepage %}<p><a href="{{ enc(profile.homepage, 'uri') }}">{{ enc(profile.homepage, 'html') }}</a></p>{% endif %}
     <!-- Inline JS context -->
     <script>
       var profileStatus = "{{ enc(profile.status, 'js') }}";
