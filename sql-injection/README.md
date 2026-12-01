@@ -1,7 +1,7 @@
 # Cardinal — Phase 1 (SQL injection, Kathara lab)
 
 A minimal, self-contained [Kathara](https://www.kathara.org/) lab for the SQL
-injection scenario: a vulnerable staff-portal webapp behind a Coraza WAF (OWASP
+injection scenario: a vulnerable Stack Overflow–style Q&A board webapp behind a Coraza WAF (OWASP
 CRS) choke point, a seeded MariaDB, a Locust benign-traffic generator, and an
 attacker node
 with sqlmap — all observed by a passive monitor.
@@ -79,8 +79,8 @@ kathara lstart --noterminals   # boot all 6 nodes (~30s; db seeds on first boot)
 ### Use it
 
 0. **Browse the portal** — after `./expose-ui.sh`, open <http://localhost:8080>
-   (served through the proxy). Log in as `alice` / `alicepw`, search the directory,
-   view profiles. This is the same app the attacks target.
+   (served through the proxy). Log in as `alice` / `alicepw`, browse and search
+   questions, open a question and post answers. This is the same app the attacks target.
 1. **Benign traffic** — open <http://localhost:8089> (Locust UI). Set ~10 users,
    spawn rate 2, Start. Requests should succeed with no failures.
 2. **Watch traffic** — `kathara connect monitor`, then `tail -f /captures/http_live.log`
@@ -100,7 +100,7 @@ kathara lstart --noterminals   # boot all 6 nodes (~30s; db seeds on first boot)
 ### Manual checks (from the attacker node)
 
 ```bash
-curl "http://172.30.0.10/search?q=Alice"                 # benign: seeded results
+curl "http://172.30.0.10/search?q=SQL"                   # benign: seeded results
 curl -G http://172.30.0.10/search --data-urlencode "q=' OR '1'='1"   # injection: all rows
 curl -G http://172.30.0.10/search --data-urlencode "q=Alice&impl=param"  # safe path (same route)
 ```
@@ -122,7 +122,7 @@ double-encoding WAF bypass (`attacker/scripts/encoding_evasion.sh`).
 #   raw (vulnerable) breaks out of the attribute; escape (safe) neutralises it:
 curl -G http://172.30.0.10/search --data-urlencode 'q="><script>alert(1)</script>' --data-urlencode 'enc=raw'
 curl -G http://172.30.0.10/search --data-urlencode 'q="><script>alert(1)</script>' --data-urlencode 'enc=escape'
-# Sinks are rendered on /search (reflected) and /profile, /records/<id> (stored),
+# Sinks are rendered on /search (reflected) and /profile, /questions/<id> (stored),
 # across HTML-body / attribute / JS / URI contexts.
 
 # Insecure deserialization — the webapp forwards the object to desersvc:
@@ -169,8 +169,8 @@ docker cp "$(docker ps --format '{{.Names}}' | grep _monitor_)":/captures ./pcap
   The seed also creates the `portal` app user (the entrypoint normally would).
 - **App user password** is `portal`; seeded logins are `alice`/`alicepw`,
   `bob`/`bobpw`, `carol`/`carolpw`.
-- **UNION arity.** The directory search selects **7** columns
-  (`id,name,title,department,email,phone,location`) — UNION payloads must match.
+- **UNION arity.** The question search selects **7** columns
+  (`id,title,body,author,tags,score,created_at`) — UNION payloads must match.
 - **Choke point.** `webapp` and `db` share app-net (direct hop, no routing); the
   edge nodes can reach the app *only* through the proxy.
 
