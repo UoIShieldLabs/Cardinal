@@ -10,6 +10,7 @@ from flask import Flask, g, request
 from .config import Config
 from .encoding import make_enc
 from . import session as sess
+from . import trace
 
 
 _AVATAR_COLORS = [
@@ -49,9 +50,10 @@ def create_app():
     from .routes.settings import bp as settings_bp
     from .routes.core import bp as core_bp
     from .routes.api import bp as api_bp
+    from .routes.monitor import bp as monitor_bp
 
     for bp in (core_bp, auth_bp, directory_bp, profile_bp, comments_bp,
-               settings_bp, api_bp):
+               settings_bp, api_bp, monitor_bp):
         app.register_blueprint(bp)
 
     @app.before_request
@@ -89,5 +91,8 @@ def create_app():
             resp.set_cookie("sanitize", "on" if g.sanitize_on else "off",
                             samesite="Lax")
         return resp
+
+    # Inspector: write one request→SQL→output flow record per request.
+    app.after_request(trace.after_request)
 
     return app

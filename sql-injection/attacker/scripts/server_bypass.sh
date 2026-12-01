@@ -14,7 +14,7 @@ set -u
 P="http://172.30.0.10"
 run(){ curl -s -G "$P/search" "$@"; }
 leaked(){ grep -q alicepw && echo "  => creds LEAKED" || echo "  => blocked"; }
-nrows(){ grep -oc '/records/'; }
+nrows(){ grep -oc '/questions/'; }
 UN="id,username,password,display_name,title,department,status FROM users WHERE username LIKE '"
 
 echo "############ TIER 1 — input sanitization (documented bypass each) ############"

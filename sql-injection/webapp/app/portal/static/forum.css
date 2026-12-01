@@ -1,0 +1,112 @@
+/* Cardinal Q&A — Stack Overflow–style theme (light). */
+:root{
+  --bg:#f8f9f9; --card:#fff; --border:#e3e6e8; --border2:#d6d9dc;
+  --ink:#232629; --muted:#6a737c; --link:#0a95ff; --link2:#0074cc;
+  --orange:#f48225; --orange-d:#d1620c; --green:#5a8700; --greenbg:#e6f3e6;
+  --tag:#e1ecf4; --tagink:#39739d; --code:#f6f6f6; --codeink:#2f2f2f;
+  --accepted:#2f6f44; --votebg:#fdf7e2;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.5 -apple-system,"Segoe UI",Arial,"Helvetica Neue",sans-serif}
+a{color:var(--link2);text-decoration:none}a:hover{color:var(--link)}
+
+/* ---- top bar ---- */
+.topbar{position:sticky;top:0;z-index:20;height:50px;display:flex;align-items:center;gap:12px;
+  background:#fff;border-top:3px solid var(--orange);border-bottom:1px solid var(--border);
+  padding:0 16px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.brand{font-weight:600;font-size:18px;color:#222;white-space:nowrap}
+.brand b{color:var(--orange)}
+.topbar form.search{flex:1;max-width:680px}
+.topbar .search input{width:100%;padding:8px 12px;border:1px solid var(--border2);border-radius:4px;font-size:13px}
+.topbar .right{display:flex;align-items:center;gap:10px;margin-left:auto}
+
+/* ---- layout ---- */
+.wrap{max-width:1200px;margin:0 auto;display:flex;min-height:calc(100vh - 50px)}
+.side{width:164px;flex:none;padding:16px 0;border-right:1px solid var(--border)}
+.side a{display:block;padding:7px 8px 7px 14px;color:#525960;border-right:3px solid transparent;font-size:13px}
+.side a.active{background:#f1f2f3;border-right-color:var(--orange);color:#232629;font-weight:600}
+.side a:hover{background:#f1f2f3}
+.side .lbl{padding:6px 12px;color:#848d95;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.main{flex:1;min-width:0;padding:24px 28px}
+
+/* ---- headings / buttons ---- */
+h1{font-size:27px;font-weight:400;margin:0 0 14px}
+h2{font-size:19px;font-weight:400;margin:0 0 12px}
+.btn{display:inline-block;background:var(--link);color:#fff;border:1px solid var(--link2);
+  border-radius:4px;padding:8px 12px;font-size:13px;cursor:pointer;line-height:1}
+.btn:hover{background:var(--link2);color:#fff}
+.btn.ghost{background:#e1ecf4;color:#39739d;border-color:#7aa7c7}
+.btn.ghost:hover{background:#b3d3ea;color:#2c5877}
+.btn.sm{padding:6px 9px;font-size:12px}
+.row-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+
+/* ---- question list ---- */
+.qlist{border-top:1px solid var(--border)}
+.qrow{display:flex;gap:16px;padding:16px 0;border-bottom:1px solid var(--border)}
+.qstats{flex:none;width:108px;text-align:right;color:#6a737c;font-size:13px}
+.qstats .n{font-size:17px;color:#232629}
+.qstats .box{display:inline-block;min-width:54px;margin-left:8px}
+.qstats .answered{border:1px solid var(--green);color:var(--green);border-radius:4px;padding:2px 0}
+.qstats .answered.has{background:var(--green);color:#fff}
+.qsummary{flex:1;min-width:0}
+.qsummary .qtitle{font-size:17px;color:var(--link2);margin-bottom:5px;display:block}
+.qsummary .qtitle:hover{color:var(--link)}
+.excerpt{color:#3b4045;font-size:13px;margin-bottom:8px}
+.qmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.qmeta .who{margin-left:auto;color:#6a737c;font-size:12px}
+
+/* ---- tags ---- */
+.tag{display:inline-block;background:var(--tag);color:var(--tagink);border-radius:4px;
+  padding:3px 7px;font-size:12px;margin:2px 2px 2px 0;line-height:1.3}
+.tag:hover{background:#cfe3f1;color:#2c5877}
+
+/* ---- question detail ---- */
+.qhead{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:0}
+.qhead h1{margin-bottom:8px}
+.qhead .sub{color:#6a737c;font-size:13px}
+.post{display:flex;gap:16px;padding:16px 0;border-bottom:1px solid var(--border)}
+.votes{flex:none;width:50px;text-align:center;color:#6a737c}
+.votes .arrow{width:36px;height:36px;line-height:34px;margin:0 auto;border:1px solid var(--border2);
+  border-radius:50%;font-size:18px;color:#babfc4}
+.votes .count{font-size:21px;color:#3b4045;margin:4px 0}
+.votes .acc{color:var(--accepted);font-size:26px;margin-top:4px}
+.postbody{flex:1;min-width:0;font-size:15px;line-height:1.6}
+.postbody .prose{display:inline}
+.who-card{display:inline-flex;align-items:center;gap:7px;background:#fdf7e2;border-radius:3px;
+  padding:6px 8px;font-size:12px;color:#6a737c;margin-top:14px}
+.ans-hd{display:flex;align-items:center;gap:10px;margin:22px 0 4px}
+.answer.accepted .votes .count{color:var(--accepted)}
+
+/* ---- code ---- */
+pre{background:var(--code);border-radius:5px;padding:12px;overflow:auto;margin:10px 0;
+  border:1px solid #eceeef}
+pre code{font:13px/1.45 Consolas,Monaco,"Andale Mono",monospace;color:var(--codeink);white-space:pre}
+code{font:13px Consolas,Monaco,monospace;background:var(--code);padding:1px 5px;border-radius:3px;color:#3b2f2f}
+.postbody .prose code{background:var(--code)}
+
+/* ---- forms ---- */
+.field{margin-bottom:12px}
+.field label{display:block;font-weight:600;font-size:13px;margin-bottom:5px}
+.field .hint{color:#6a737c;font-size:12px;font-weight:400;margin-bottom:6px}
+input[type=text],textarea,.field input,.field textarea{width:100%;padding:8px 10px;
+  border:1px solid var(--border2);border-radius:4px;font-size:14px;font-family:inherit}
+textarea{resize:vertical}
+
+/* ---- misc ---- */
+.avatar{display:inline-grid;place-items:center;border-radius:4px;color:#fff;font-weight:600;
+  width:24px;height:24px;font-size:11px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:16px;margin-bottom:16px}
+.muted{color:var(--muted)}
+.empty{padding:32px;text-align:center;color:#848d95}
+.flash{padding:10px 14px;border-radius:5px;margin-bottom:14px;font-size:13px}
+.flash.ok{background:#e6f3e6;border:1px solid #cfe8cf;color:#3c763d}
+.flash.err{background:#fdf2f2;border:1px solid #f3c6c6;color:#9b2c2c}
+.pane-sql{background:#fffaf3;border:1px solid #ffe2bf;border-radius:5px;padding:10px 12px;margin:12px 0}
+.pane-sql pre{background:#fff;border:1px solid #ffe2bf}
+.chip{display:inline-block;background:#eef;border-radius:3px;padding:2px 7px;font-size:12px;color:#39739d}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.stat{background:#fff;border:1px solid var(--border);border-radius:6px;padding:16px;text-align:center}
+.stat .k{font-size:26px;color:var(--orange)}.stat .l{color:#6a737c;font-size:12px}
+
+@media (max-width:760px){.side{display:none}.main{padding:16px}.qstats{width:70px}}
