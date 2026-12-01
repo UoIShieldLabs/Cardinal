@@ -12,3 +12,8 @@ sqlmap-output/
 # lab runtime logs
 sql-injection/shared/*.jsonl
 sql-injection/shared/*.log
+
+# IDS captures and load-test scenario output
+ids/logs/
+ids/pcaps/
+scenario-logs/
