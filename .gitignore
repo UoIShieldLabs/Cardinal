@@ -8,3 +8,7 @@ sql-injection/docs/*.pdf
 
 # sqlmap attack output (dumps, session db, logs) — never tracked
 sqlmap-output/
+
+# lab runtime logs
+sql-injection/shared/*.jsonl
+sql-injection/shared/*.log
