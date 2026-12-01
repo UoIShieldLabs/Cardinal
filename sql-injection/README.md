@@ -102,7 +102,7 @@ kathara lstart --noterminals   # boot all 6 nodes (~30s; db seeds on first boot)
 ```bash
 curl "http://172.30.0.10/search?q=SQL"                   # benign: seeded results
 curl -G http://172.30.0.10/search --data-urlencode "q=' OR '1'='1"   # injection: all rows
-curl -G http://172.30.0.10/search --data-urlencode "q=Alice&impl=param"  # safe path (same route)
+curl -G http://172.30.0.10/search --data-urlencode "q=SQL&impl=param"  # safe path (same route)
 ```
 
 The webapp defaults to the vulnerable **concat** path (`SQL_MODE=concat`). Any
