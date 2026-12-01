@@ -1,0 +1,163 @@
+<!-- Behind-the-scenes Inspector: a focused, DevTools-style drawer on every page.
+     Each request becomes a row (SQL preview inline); expand it for the flow:
+     ① request → ② SQL (the focus) → ③ output. A "SQL only" filter hides page
+     loads so the database activity stands out. Polls /monitor/events. -->
+<div id="insp-tab" title="Behind the scenes — Inspector">◧&nbsp;inspector</div>
+<aside id="insp-pane" aria-label="Inspector">
+  <div class="insp-head">
+    <span>⧉ Inspector</span>
+    <button id="insp-filter" class="insp-toggle on" title="show only requests that ran a query">⚡ SQL only</button>
+    <span class="insp-status" id="insp-status">live</span>
+    <button id="insp-clear" title="clear">clear</button>
+    <button id="insp-close" title="close">&times;</button>
+  </div>
+  <div id="insp-feed"><div class="insp-empty">Waiting for a database query… search, log in, or open a question and it appears here.</div></div>
+</aside>
+<style>
+  #insp-tab{position:fixed;right:0;top:120px;z-index:9998;background:#1e1e1e;color:#9cdcfe;
+    border:1px solid #3c3c3c;border-right:0;border-radius:8px 0 0 8px;padding:10px 7px;cursor:pointer;
+    font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.05em;text-transform:uppercase;
+    writing-mode:vertical-rl;transform:rotate(180deg);box-shadow:-2px 2px 8px rgba(0,0,0,.2)}
+  #insp-pane{position:fixed;top:0;right:0;height:100vh;width:460px;max-width:94vw;z-index:9999;
+    background:#1e1e1e;color:#d4d4d4;border-left:1px solid #3c3c3c;display:flex;flex-direction:column;
+    transform:translateX(100%);transition:transform .18s ease;box-shadow:-10px 0 30px rgba(0,0,0,.4);
+    font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  #insp-pane.open{transform:none}
+  .insp-head{display:flex;align-items:center;gap:9px;padding:9px 12px;background:#252526;
+    border-bottom:1px solid #3c3c3c;font-weight:600;font-size:13px;color:#e8e8e8}
+  .insp-head .insp-status{margin-left:auto;color:#4ec9b0;font-size:11px;font-weight:400}
+  .insp-head button{background:none;border:0;color:#9a9a9a;cursor:pointer;font-size:12px;padding:2px 4px}
+  .insp-head button:hover{color:#fff}
+  .insp-toggle{border:1px solid #3c3c3c !important;border-radius:4px;font-size:11px !important;padding:2px 7px !important}
+  .insp-toggle.on{color:#e5c07b !important;border-color:#5a4d2a !important;background:#2d2a1e}
+  .insp-head #insp-close{font-size:19px;line-height:1}
+  #insp-feed{overflow:auto;flex:1;padding:0}
+  .insp-empty{color:#6a6a6a;font-size:12px;padding:20px 14px;line-height:1.6}
+
+  .insp-ev{border-bottom:1px solid #2d2d2d}
+  .insp-ev.nosql{opacity:.5}
+  .insp-row{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;font-size:12px}
+  .insp-row:hover{background:#2a2d2e}
+  .insp-ev.open .insp-row{background:#094771}
+  .insp-dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .st2{background:#4ec9b0}.st3{background:#569cd6}.st4{background:#e5c07b}.st5{background:#f14c4c}
+  .insp-m{font-weight:700;color:#c586c0;flex:none;min-width:30px;font-size:11px}
+  .insp-main{flex:1;min-width:0;overflow:hidden}
+  .insp-p{color:#9cdcfe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
+  .insp-prev{color:#dcdcaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;opacity:.85}
+  .insp-badge{flex:none;background:#3a3d41;color:#4ec9b0;border-radius:3px;padding:1px 5px;font-size:10px}
+  .insp-code{flex:none;color:#808080;font-size:11px}
+  .insp-time{flex:none;color:#6a6a6a;font-size:10.5px}
+
+  .insp-detail{display:none;padding:2px 12px 12px}
+  .insp-ev.open .insp-detail{display:block}
+  /* ② SQL is the focus */
+  .sql-hero{background:#2a2a1d;border:1px solid #4a4326;border-left:3px solid #e5c07b;border-radius:5px;
+    padding:8px 10px;margin:6px 0}
+  .sql-hero .lbl{color:#e5c07b;font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:4px}
+  .sql-hero pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12.5px/1.55 inherit;color:#dcdcaa}
+  .nosql-note{color:#6a6a6a;font-size:11.5px;padding:6px 0}
+  /* ① request / ③ output are compact supporting lines */
+  .mini{font-size:11px;color:#9a9a9a;padding:2px 0}
+  .mini .t{color:#569cd6;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;margin-right:6px}
+  .mini.out .t{color:#4ec9b0}
+  .mini b{color:#d4d4d4;font-weight:400}
+  .mini .kv{color:#9cdcfe}
+  .rowtbl{color:#ce9178;font-size:11px;margin-top:3px;max-height:150px;overflow:auto}
+  .rowtbl div{padding:1px 0;white-space:pre-wrap;word-break:break-all}
+</style>
+<script>
+(function(){
+  var tab=document.getElementById('insp-tab'), pane=document.getElementById('insp-pane'),
+      feed=document.getElementById('insp-feed'), statusEl=document.getElementById('insp-status'),
+      filterBtn=document.getElementById('insp-filter');
+  tab.onclick=function(){pane.classList.toggle('open')};
+  document.getElementById('insp-close').onclick=function(){pane.classList.remove('open')};
+  document.getElementById('insp-clear').onclick=function(){events=[];openId=null;render()};
+  var offset=0, MAX=60, seq=0, events=[], openId=null, onlySql=true;
+  filterBtn.onclick=function(){ onlySql=!onlySql; filterBtn.classList.toggle('on',onlySql); render(); };
+
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  function fmtTime(ts){ if(typeof ts==='number'){ try{return new Date(ts).toLocaleTimeString([], {hour12:false});}catch(e){} } return esc(ts); }
+  function oneline(s){ return esc(String(s||'').replace(/\s+/g,' ').trim()); }
+  function stClass(s){s=String(s||''); return 'st'+(s.charAt(0)||'2')}
+
+  function inputLine(inp){
+    inp=inp||{}; var parts=[];
+    ['args','form'].forEach(function(src){
+      var o=inp[src]||{}; Object.keys(o).forEach(function(k){
+        var v=o[k]; v=Array.isArray(v)?v.join(','):v;
+        parts.push('<span class="kv">'+esc(k)+'</span>=<b>'+esc(v)+'</b>');
+      });
+    });
+    return parts.length? parts.join(' &nbsp; ') : '<span class="muted">no parameters</span>';
+  }
+  function rowsBlock(out){
+    out=out||{}; var r=out.rows||[], n=(out.rowcount==null?'—':out.rowcount);
+    if(!r.length) return '<span class="mini out"><span class="t">③ output</span><b>'+n+' row(s)</b></span>';
+    var body=r.slice(0,25).map(function(x){
+      if(x&&typeof x==='object'&&!Array.isArray(x))
+        return '<div>'+Object.keys(x).map(function(k){return esc(k)+'='+esc(x[k])}).join('  ')+'</div>';
+      return '<div>'+esc(JSON.stringify(x))+'</div>';
+    }).join('');
+    return '<span class="mini out"><span class="t">③ output</span><b>'+n+' row(s)</b></span><div class="rowtbl">'+body+'</div>';
+  }
+  function detail(ev){
+    var sqlPart = ev.sql
+      ? '<div class="sql-hero"><div class="lbl">② sql query</div><pre>'+esc(ev.sql)+'</pre></div>'
+      : '<div class="nosql-note">no database query on this request</div>';
+    return '<div class="insp-detail">'+
+      '<div class="mini"><span class="t">① request</span><b>'+esc(ev.method)+' '+esc(ev.path)+'</b></div>'+
+      '<div class="mini">'+inputLine(ev.input)+' &nbsp; <span class="muted">· '+esc(ev.client)+'</span></div>'+
+      sqlPart+
+      rowsBlock(ev.output)+
+    '</div>';
+  }
+  function render(){
+    var list = onlySql ? events.filter(function(e){return e.sql}) : events;
+    if(!list.length){
+      feed.innerHTML='<div class="insp-empty">'+(onlySql
+        ? 'No database queries yet. Search, log in, or open a question — and try ?impl=concat injections.'
+        : 'Waiting for requests…')+'</div>';
+      return;
+    }
+    feed.innerHTML = list.map(function(ev){
+      var rowBadge = (ev.output&&ev.output.rowcount!=null) ? '<span class="insp-badge">'+ev.output.rowcount+'r</span>' : '';
+      var main = ev.sql
+        ? '<div class="insp-p" title="'+esc(ev.path)+'">'+esc(ev.path)+'</div><div class="insp-prev">'+oneline(ev.sql)+'</div>'
+        : '<div class="insp-p" title="'+esc(ev.path)+'">'+esc(ev.path)+'</div>';
+      return '<div class="insp-ev'+(ev.sql?'':' nosql')+(ev._id===openId?' open':'')+'" data-id="'+ev._id+'">'+
+        '<div class="insp-row">'+
+          '<span class="insp-dot '+stClass(ev.status)+'"></span>'+
+          '<span class="insp-m">'+esc(ev.method)+'</span>'+
+          '<span class="insp-main">'+main+'</span>'+
+          rowBadge+
+          '<span class="insp-code">'+esc(ev.status)+'</span>'+
+          '<span class="insp-time">'+fmtTime(ev.ts)+'</span>'+
+        '</div>'+ detail(ev) +'</div>';
+    }).join('');
+    Array.prototype.forEach.call(feed.querySelectorAll('.insp-row'), function(row){
+      row.onclick=function(){
+        var id=+row.parentNode.getAttribute('data-id');
+        openId=(openId===id? null : id); render();
+      };
+    });
+  }
+  function poll(){
+    fetch('/monitor/events?offset='+offset).then(function(r){return r.json()}).then(function(d){
+      offset=d.offset;
+      var fresh=d.events||[];
+      fresh.forEach(function(ev){ ev._id=++seq; events.unshift(ev); });
+      if(fresh.length){
+        var newestSql=null;
+        for(var i=0;i<events.length;i++){ if(events[i].sql){newestSql=events[i]._id;break;} }
+        openId = onlySql ? newestSql : events[0]._id;   // focus the newest query
+        while(events.length>MAX) events.pop();
+        render();
+      }
+      statusEl.textContent='live';
+    }).catch(function(){statusEl.textContent='…'}).finally(function(){setTimeout(poll,1000)});
+  }
+  poll();
+})();
+</script>

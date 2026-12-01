@@ -11,6 +11,7 @@ from ..config import Config, resolve
 from ..db import get_conn, LOGIN_IMPLS
 from ..rasp import RaspBlocked
 from .. import session as sess
+from .. import trace
 
 bp = Blueprint("auth", __name__)
 
@@ -39,6 +40,8 @@ def login():
         ), 403
     finally:
         conn.close()
+
+    trace.record_query(executed_sql, [row] if row else [])
 
     if not row:
         return render_template("login.html", error="Invalid credentials",
