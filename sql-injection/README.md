@@ -88,13 +88,23 @@ kathara lstart --noterminals   # boot all 6 nodes (~30s; db seeds on first boot)
    tagged `[DBQUERY]`). Full pcaps are written to `/captures/`
    (`edge-net_*.pcap`, `app-net_*.pcap`), and the **DB query log** (the structural
    cut — every statement as the database received it) to `/captures/db_query.log`.
-3. **Attack** — in another terminal:
+3. **Inspector (in-browser)** — every portal page carries a slide-out **Inspector**
+   drawer (the `◧ inspector` tab, top-right) showing each request's
+   `① request → ② SQL → ③ output`. For the full picture, open the standalone console
+   at <http://localhost:8081/inspector> **in its own tab**: it survives the WAF's 403
+   block page and streams **WAF blocks** (⛔, with the matched CRS rule, e.g. `942100`)
+   next to the app's queries on one timeline. A request the WAF blocks never reaches
+   the app — so there is no query to show for it; this is the only place the block
+   itself appears. Re-run the same payload on the detection port (`:8081`) to see the
+   query it *would* have built. Toggle `🛡 WAF detections` to also show
+   flagged-but-forwarded detections.
+4. **Attack** — in another terminal:
    ```bash
    kathara connect attacker
    /scripts/run_sqli.sh          # automated sqlmap (dumps the DB once injection is found)
    /scripts/manual_payloads.sh   # hand-crafted payloads (auth bypass, UNION, error, time, stacked)
    ```
-4. **Observe** — the monitor shows the attacker's injections interleaved with
+5. **Observe** — the monitor shows the attacker's injections interleaved with
    Locust's benign requests on the *same* `/search` and `/login` endpoints.
 
 ### Manual checks (from the attacker node)

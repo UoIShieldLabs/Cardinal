@@ -218,6 +218,13 @@ you the SQL that ran.
 > or hit `http://172.30.0.10:8080` from the attacker node. Demonstrating your two
 > tasks (RASP + encoding evasion) in the browser is spelled out in **§8**; getting a
 > payload past the *enforcing* WAF is the subject of the evasion lab, `RUNBOOK.md` §4.5.
+>
+> **Watch the block itself.** When Coraza 403s a payload it stops at the proxy, so the
+> results page never renders and there is no SQL to see. Open the standalone **Inspector**
+> at **`http://localhost:8081/inspector`** in a separate tab first: it keeps streaming
+> across the 403 and shows the block as a ⛔ event with the matched CRS rule (e.g.
+> `942100`). Then re-send the same payload on `:8081` and its query appears on the same
+> timeline — the block and the query it would have run, side by side.
 
 ### 7a. Auth bypass (login form)
 
@@ -295,6 +302,12 @@ before your app-level defense ever runs:
 | `http://localhost:8081` | `:8080` | **detection-only** — logs, forwards | the **app's own** behaviour and defenses (RASP, `?impl=param`, `?decode`) with CRS out of the way |
 
 Both are published by `./expose-ui.sh` (step 2). If `:8081` doesn't load, re-run it.
+
+Keep the standalone **Inspector** (`http://localhost:8081/inspector`) open in a
+separate tab while you work: it streams the app's `request → SQL → output` trace and
+the WAF's blocks on one timeline, and survives the 403 block page — so you can show
+the block (⛔, matched CRS rule) on `:8080` and the query it would have run on `:8081`
+in the same view.
 
 > **Tip:** these demos add query args like `&rasp=…` / `&decode=…`. **Paste the whole
 > URL into the address bar** — don't type a payload into the search box, which
