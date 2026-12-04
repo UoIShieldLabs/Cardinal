@@ -19,6 +19,9 @@ bp = Blueprint("auth", __name__)
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "GET":
+        # Already signed in? Don't show the (logged-out) login form -- go to the app.
+        if (g.get("session") or {}).get("user"):
+            return redirect(url_for("core.index"))
         return render_template("login.html", error=None, last_sql=None, signed_in_as=None)
 
     username = request.form.get("username", "")
@@ -52,16 +55,12 @@ def login():
         "username": row["username"],
         "display_name": row.get("display_name"),
     }})
-    # Do NOT redirect straight to the dashboard. Render the login page itself with
-    # the executed query, so the SQL that authenticated this request is shown
-    # BEFORE moving on -- the parallel to the search page's "Query executed" pane,
-    # and the whole point for an auth-bypass (' OR '1'='1' -- ), which SUCCEEDS.
-    # The session cookie is still set, so the "Continue to dashboard" link on the
-    # page lands authenticated.
-    resp = make_response(render_template(
-        "login.html", error=None, last_sql=executed_sql,
-        signed_in_as=(row.get("display_name") or row["username"]),
-    ))
+    # Realistic flow: a successful login lands you IN the app, signed in
+    # (post/redirect/get). This avoids the confusing state where you stay on the
+    # login page and a refresh appears to log you out. The query that authenticated
+    # the request -- including a successful auth-bypass (' OR '1'='1' -- ) -- is
+    # still visible in the Inspector pane and the DB query log.
+    resp = make_response(redirect(url_for("core.index")))
     resp.set_cookie("sid", sid, httponly=True, samesite="Lax")
     return resp
 

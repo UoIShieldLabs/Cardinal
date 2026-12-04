@@ -18,12 +18,18 @@ from flask import g, request
 TRACE_FILE = os.environ.get("TRACE_FILE", "/shared/trace.jsonl")
 
 
-def record_query(sql, rows):
-    """Called from a route: stash the executed SQL and its rows so the
-    after_request hook can include them in this request's flow trace."""
+def record_query(sql, rows=None):
+    """Called from a route (once per statement it runs): append the executed SQL
+    and its rows. A request may run several queries (e.g. a vote: SELECT the
+    existing vote, write it, update the score) -- the Inspector shows all of them
+    in order as the request's flow."""
     try:
-        g._trace_sql = sql
-        g._trace_rows = rows
+        qs = getattr(g, "_trace_queries", None)
+        if qs is None:
+            qs = []
+            g._trace_queries = qs
+        rowcount, sample = _rows_sample(rows)
+        qs.append({"sql": sql, "rowcount": rowcount, "rows": sample})
     except Exception:
         pass
 
@@ -50,8 +56,8 @@ def after_request(resp):
         path = request.path
         if path.startswith("/monitor") or path.startswith("/static") or path == "/favicon.ico":
             return resp
-        sql = getattr(g, "_trace_sql", None)
-        rowcount, sample = _rows_sample(getattr(g, "_trace_rows", None))
+        qs = getattr(g, "_trace_queries", None) or []
+        first = qs[0] if qs else {"sql": None, "rowcount": None, "rows": []}
         event = {
             "ts": round(time.time() * 1000),   # epoch ms; the pane renders it in the viewer's local time
             "method": request.method,
@@ -63,8 +69,10 @@ def after_request(resp):
                 "args": {k: request.args.getlist(k) for k in request.args},
                 "form": {k: request.form.getlist(k) for k in request.form},
             },
-            "sql": sql,
-            "output": {"rowcount": rowcount, "rows": sample},
+            # First query kept as sql/output for backward compat; full list in queries.
+            "sql": first.get("sql"),
+            "output": {"rowcount": first.get("rowcount"), "rows": first.get("rows", [])},
+            "queries": qs,
         }
         with open(TRACE_FILE, "a") as fh:
             fh.write(json.dumps(event, default=str) + "\n")
