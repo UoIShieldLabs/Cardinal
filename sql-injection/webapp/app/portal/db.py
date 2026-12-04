@@ -191,17 +191,23 @@ def search_directory_param_sorted(conn, term: str, sort: str, rasp_mode: str = "
 # --- Login ------------------------------------------------------------------
 # The login route also reaches the DB and shares the same two-path design.
 
+# The password now lives in a separate `credentials` table (realistic build), so
+# login joins it. The injection surface is identical: the username and password
+# are still concatenated into the text on the vulnerable path, so an auth-bypass
+# (' OR '1'='1' -- ) rewrites the structure exactly as before.
 _LOGIN_TEMPLATE = (
-    "SELECT id, username, display_name, bio, homepage FROM users "
-    "WHERE username = %s AND password = %s"
+    "SELECT u.id, u.username, u.display_name, u.bio, u.homepage "
+    "FROM users u JOIN credentials c ON c.user_id = u.id "
+    "WHERE u.username = %s AND c.password = %s"
 )
 
 
 def login_concat(conn, username: str, password: str, rasp_mode: str = "off"):
     """VULNERABLE: classic auth-bypass surface (' OR '1'='1' -- )."""
     sql = (
-        "SELECT id, username, display_name, bio, homepage FROM users "
-        "WHERE username = '" + username + "' AND password = '" + password + "'"
+        "SELECT u.id, u.username, u.display_name, u.bio, u.homepage "
+        "FROM users u JOIN credentials c ON c.user_id = u.id "
+        "WHERE u.username = '" + username + "' AND c.password = '" + password + "'"
     )
     rasp.guard(sql, _LOGIN_TEMPLATE, rasp_mode, route="login:concat")
     with conn.cursor() as cur:
