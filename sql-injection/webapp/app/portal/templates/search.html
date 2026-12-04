@@ -37,7 +37,7 @@
       <a class="qtitle" href="/questions/{{ r.id }}">{{ enc(r.title, 'html') }}</a>
       {% if r.body %}<div class="excerpt">{{ enc(r.body[:160], 'html') }}{% if r.body|length > 160 %}…{% endif %}</div>{% endif %}
       <div class="qmeta">
-        {% for t in (r.tags or '').split(',') if t %}<a class="tag" href="/tags">{{ enc(t.strip(), 'html') }}</a>{% endfor %}
+        {% for t in (r.tags or '').split(',') if t %}<a class="tag" href="/tags/{{ enc(t.strip(), 'uri') }}">{{ enc(t.strip(), 'html') }}</a>{% endfor %}
         <span class="who">
           <span class="avatar" style="background: {{ avatar_color(r.author) }}">{{ enc(initials(r.author), 'html') }}</span>
           {{ enc(r.author, 'html') }}{% if r.created_at %} · {{ r.created_at }}{% endif %}

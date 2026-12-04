@@ -2,6 +2,40 @@
 {% from "base.html" import post_body with context %}
 {% block title %}{% if question %}{{ question.title }}{% else %}Question{% endif %} — Cardinal Q&amp;A{% endblock %}
 {% block body %}
+<style>
+  .votes .vf { margin: 0; display: block; }
+  .votes button.arrow { background: none; border: 0; padding: 0; font: inherit;
+    line-height: 1; cursor: pointer; color: #b3b9bf; font-size: 22px; }
+  .votes button.arrow:hover { color: #f48024; }
+  .votes button.arrow.on { color: #f48024; text-shadow: 0 0 1px #f48024; }  /* your current vote */
+  .votes .acc-btn { background: none; border: 0; padding: 0; font: inherit;
+    line-height: 1; cursor: pointer; color: #babfc4; margin-top: 4px; }
+  .votes .acc-btn.on, .votes .acc-btn:hover { color: #2f9e44; }
+  /* comment threads */
+  .comments { margin-top: 10px; border-top: 1px solid #eceff1; padding-top: 6px; }
+  .cmt { font-size: 12.5px; color: #3b4045; padding: 4px 0; border-bottom: 1px solid #f1f3f4; }
+  .cmt .muted { color: #9aa0a6; font-size: 11.5px; }
+  .cmt-form { display: flex; gap: 6px; margin-top: 7px; }
+  .cmt-form input[type=text] { flex: 1; min-width: 0; font-size: 12.5px; padding: 5px 7px;
+    border: 1px solid #d6d9dc; border-radius: 4px; }
+  .btn-sm { font-size: 12px; padding: 4px 11px; border: 1px solid #d6d9dc; background: #f8f9f9;
+    border-radius: 4px; cursor: pointer; white-space: nowrap; }
+</style>
+{% macro comment_thread(ptype, pid) %}
+  <div class="comments">
+    {% for c in comments_by.get(ptype[0] ~ ':' ~ pid, []) %}
+      {# comment body runs through the toggle-aware encoder, like answers #}
+      <div class="cmt">{{ enc(c.body, 'html') }} — <a href="/users/{{ enc(c.author, 'uri') }}">{{ enc(c.author, 'html') }}</a> <span class="muted">{{ c.created_at }}</span></div>
+    {% endfor %}
+    <form method="post" action="/comment" class="cmt-form">
+      <input type="hidden" name="parent_type" value="{{ ptype }}">
+      <input type="hidden" name="parent_id" value="{{ pid }}">
+      <input type="hidden" name="qid" value="{{ question.id }}">
+      <input type="text" name="body" placeholder="Add a comment…"{% if sanitize_on %} data-san="keystroke"{% endif %}>
+      <button class="btn-sm" type="submit">Add</button>
+    </form>
+  </div>
+{% endmacro %}
 {% if not question %}
   <div class="empty">Question not found.</div>
 {% else %}
@@ -11,33 +45,67 @@
 </div>
 
 <div class="post">
+  {% set qv = my_votes.get('q:' ~ question.id) %}
   <div class="votes">
-    <div class="arrow">▲</div>
+    <form method="post" action="/vote" class="vf">
+      <input type="hidden" name="target_type" value="question">
+      <input type="hidden" name="target_id" value="{{ question.id }}">
+      <input type="hidden" name="qid" value="{{ question.id }}">
+      <input type="hidden" name="value" value="1">
+      <button class="arrow {{ 'on' if qv == 1 }}" type="submit" aria-label="Upvote">▲</button>
+    </form>
     <div class="count">{{ enc(question.score, 'html') }}</div>
-    <div class="arrow">▼</div>
+    <form method="post" action="/vote" class="vf">
+      <input type="hidden" name="target_type" value="question">
+      <input type="hidden" name="target_id" value="{{ question.id }}">
+      <input type="hidden" name="qid" value="{{ question.id }}">
+      <input type="hidden" name="value" value="-1">
+      <button class="arrow {{ 'on' if qv == -1 }}" type="submit" aria-label="Downvote">▼</button>
+    </form>
   </div>
   <div class="postbody">
     {# Stored-XSS sink: question body (prose runs through the toggle-aware encoder). #}
     {{ post_body(question.body) }}
     <div class="qmeta" style="margin-top:14px">
-      {% for t in (question.tags or '').split(',') if t %}<a class="tag" href="/tags">{{ enc(t.strip(), 'html') }}</a>{% endfor %}
+      {% for t in (question.tags or '').split(',') if t %}<a class="tag" href="/tags/{{ enc(t.strip(), 'uri') }}">{{ enc(t.strip(), 'html') }}</a>{% endfor %}
       <span class="who-card" style="margin-left:auto">
         asked by
         <span class="avatar" style="background: {{ avatar_color(question.author) }}">{{ enc(initials(question.author), 'html') }}</span>
-        <a href="/users">{{ enc(question.author, 'html') }}</a>
+        <a href="/users/{{ enc(question.author, 'uri') }}">{{ enc(question.author, 'html') }}</a>
       </span>
     </div>
+    {{ comment_thread('question', question.id) }}
   </div>
 </div>
 
 <div class="ans-hd"><h2 style="margin:0">{{ answers|length }} Answer{{ '' if answers|length == 1 else 's' }}</h2></div>
 {% for a in answers %}
 <div class="post answer {{ 'accepted' if a.accepted }}" title="by {{ enc(a.author, 'attr') }}">
+  {% set av = my_votes.get('a:' ~ a.id) %}
   <div class="votes">
-    <div class="arrow">▲</div>
+    <form method="post" action="/vote" class="vf">
+      <input type="hidden" name="target_type" value="answer">
+      <input type="hidden" name="target_id" value="{{ a.id }}">
+      <input type="hidden" name="qid" value="{{ question.id }}">
+      <input type="hidden" name="value" value="1">
+      <button class="arrow {{ 'on' if av == 1 }}" type="submit" aria-label="Upvote">▲</button>
+    </form>
     <div class="count">{{ enc(a.score, 'html') }}</div>
-    <div class="arrow">▼</div>
-    {% if a.accepted %}<div class="acc" title="Accepted">✓</div>{% endif %}
+    <form method="post" action="/vote" class="vf">
+      <input type="hidden" name="target_type" value="answer">
+      <input type="hidden" name="target_id" value="{{ a.id }}">
+      <input type="hidden" name="qid" value="{{ question.id }}">
+      <input type="hidden" name="value" value="-1">
+      <button class="arrow {{ 'on' if av == -1 }}" type="submit" aria-label="Downvote">▼</button>
+    </form>
+    {% if is_owner %}
+    <form method="post" action="/accept" class="vf">
+      <input type="hidden" name="answer_id" value="{{ a.id }}">
+      <input type="hidden" name="qid" value="{{ question.id }}">
+      <button class="acc-btn {{ 'on' if a.accepted }}" type="submit"
+        title="{{ 'Unaccept this answer' if a.accepted else 'Accept this answer' }}">✓</button>
+    </form>
+    {% elif a.accepted %}<div class="acc" title="Accepted">✓</div>{% endif %}
   </div>
   <div class="postbody">
     {# Stored-XSS sink: answer body. On a Q&A board these routinely contain SQL/code. #}
@@ -45,8 +113,9 @@
     <div class="who-card" style="margin-top:14px">
       answered by
       <span class="avatar" style="background: {{ avatar_color(a.author) }}">{{ enc(initials(a.author), 'html') }}</span>
-      {{ enc(a.author, 'html') }} · {{ a.created_at }}
+      <a href="/users/{{ enc(a.author, 'uri') }}">{{ enc(a.author, 'html') }}</a> · {{ a.created_at }}
     </div>
+    {{ comment_thread('answer', a.id) }}
   </div>
 </div>
 {% else %}

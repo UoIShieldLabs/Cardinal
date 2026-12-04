@@ -6,7 +6,7 @@
 <div class="grid3">
   {% for name, n in tags %}
   <div class="card" style="margin:0">
-    <a class="tag" href="/search?q={{ enc(name, 'uri') }}">{{ enc(name, 'html') }}</a>
+    <a class="tag" href="/tags/{{ enc(name, 'uri') }}">{{ enc(name, 'html') }}</a>
     <div class="muted" style="font-size:12px;margin-top:8px">{{ n }} question{{ '' if n == 1 else 's' }}</div>
   </div>
   {% else %}

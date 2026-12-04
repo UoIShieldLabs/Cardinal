@@ -21,6 +21,14 @@ def events():
     except (TypeError, ValueError):
         offset = 0
 
+    # ?tail=1 -> don't return history, just the current end offset. The pane uses
+    # this to start (and to "clear") from NOW instead of replaying the whole file.
+    if request.args.get("tail"):
+        try:
+            return jsonify(events=[], offset=os.path.getsize(TRACE_FILE))
+        except FileNotFoundError:
+            return jsonify(events=[], offset=0)
+
     events = []
     new_offset = offset
     try:

@@ -130,6 +130,63 @@ def users():
     return render_template("users.html", active_nav="users", people=rows)
 
 
+@bp.route("/tags/<path:name>")
+def tag_filter(name):
+    """Questions carrying a given tag -- makes the tag links actually filter."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, title, body, author, tags, score, created_at FROM questions "
+                "WHERE FIND_IN_SET(%s, REPLACE(tags, ' ', '')) > 0 "
+                "ORDER BY score DESC LIMIT 100",
+                (name,),
+            )
+            results = cur.fetchall()
+    finally:
+        conn.close()
+    trace.record_query(
+        "SELECT ... FROM questions WHERE tags LIKE %s  -- tag filter (parameterized)", results)
+    return render_template("search.html", active_nav="tags", term="#" + name,
+                           results=results, impl="tag", executed_sql=None)
+
+
+@bp.route("/users/<username>")
+def user_profile(username):
+    """Public profile for one user: their info, questions, and answers."""
+    conn = get_conn()
+    person, qs, ans = None, [], []
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, username, display_name, title, department, bio, homepage, "
+                "reputation, created_at FROM users WHERE username = %s",
+                (username,),
+            )
+            person = cur.fetchone()
+            if person:
+                cur.execute(
+                    "SELECT id, title, score, created_at FROM questions "
+                    "WHERE author = %s ORDER BY created_at DESC LIMIT 50",
+                    (username,),
+                )
+                qs = cur.fetchall()
+                cur.execute(
+                    "SELECT id, question_id, body, score, accepted, created_at FROM answers "
+                    "WHERE author = %s ORDER BY created_at DESC LIMIT 50",
+                    (username,),
+                )
+                ans = cur.fetchall()
+    finally:
+        conn.close()
+    trace.record_query(
+        "SELECT ... FROM users WHERE username = %s  -- profile (parameterized)",
+        [person] if person else [])
+    status = 200 if person else 404
+    return render_template("user_profile.html", active_nav="users",
+                           person=person, questions=qs, answers=ans), status
+
+
 @bp.route("/search")
 def search():
     raw_term = request.args.get("q", "")
