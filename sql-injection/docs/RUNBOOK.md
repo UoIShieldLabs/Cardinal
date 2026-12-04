@@ -181,6 +181,18 @@ curl -sG "$P/search" --data-urlencode "q=' OR '1'='1" --data-urlencode impl=para
 | WAF audit (JSON, matched CRS rule IDs) | proxy → shared | `/shared/waf_audit.log` |
 | RASP audit (JSON, intended vs final shape) | webapp → shared | `/shared/rasp_audit.log` |
 | sqlmap output + dumps | `attacker` | `/tmp/sqlmap-output/`, `/tmp/sqlmap-advanced/` |
+| In-browser Inspector (live app trace **+ WAF blocks**, one timeline) | webapp | <http://localhost:8081/inspector> |
+
+The **Inspector** is the live, in-browser read of the two JSON feeds above:
+`/monitor/events` (the app's `request → SQL → output` trace) and `/monitor/waf`
+(blocks and attack detections parsed from `waf_audit.log`). Open
+`http://localhost:8081/inspector` **in its own tab** — it survives the enforcing
+WAF's 403 block page, so a blocked request still appears there (⛔, with its CRS
+rule IDs) even though it never reached the app. Because the WAF stops it at the
+proxy, there is no query for a blocked request; re-run the same payload on the
+detection port (`:8081`) to watch the query it *would* have built appear on the
+same timeline. The `🛡 WAF detections` toggle adds flagged-but-forwarded detections;
+infrastructure-only matches (e.g. the host-header rule `920350`) are filtered out.
 
 Pull captures to the host **before** `lclean` (they live inside the container):
 
