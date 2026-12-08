@@ -83,6 +83,14 @@ class MemberBehavior(SequentialTaskSet):
             name="/search?split=on&q=[half]&q=[half]",
         )
 
+    @task(1)
+    def teamsearch_benign(self):
+        term = random.choice(SEARCH_TERMS)
+        half = max(1, len(term) // 2)
+        self.client.get(
+            f"/teamsearch?q={term[:half]}&q={term[half:]}",
+            name="/teamsearch?q=[half]&q=[half]",
+        )    
 
 class BenignUser(HttpUser):
     tasks = [MemberBehavior]
