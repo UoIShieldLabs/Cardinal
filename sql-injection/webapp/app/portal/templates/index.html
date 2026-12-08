@@ -1,20 +1,18 @@
 {% extends "base.html" %}
-{% block crumbs %}<b>Welcome</b>{% endblock %}
+{% block title %}Welcome — Cardinal Q&amp;A{% endblock %}
 {% block body %}
-<div class="card" style="background:linear-gradient(135deg,#3b5bdb,#5c7cfa);color:#fff;border:0">
-  <h1 style="color:#fff">Cardinal Staff Portal</h1>
-  <p style="color:#dbe4ff;max-width:560px">The internal directory, profiles, and settings
-     for staff. Sign in to browse colleagues, manage your profile, comment on records,
-     and import your saved settings.</p>
-  <a class="btn ghost" href="/login">Sign in →</a>
+<h1>Welcome to Cardinal Q&amp;A</h1>
+<p class="muted" style="max-width:620px;margin:0 0 16px">A developer question-and-answer board.
+   Ask questions, post answers, vote, and browse by tag. Code and SQL in posts are welcome —
+   this is a programming community. Sign in to participate.</p>
+<p><a class="btn" href="/login">Log in</a> &nbsp; <a class="btn ghost" href="/search">Browse questions</a></p>
+
+<div class="grid3" style="margin-top:24px">
+  <div class="card" style="margin:0"><h2 style="font-size:16px">Questions</h2><p class="muted">Search and browse questions, sorted by votes.</p></div>
+  <div class="card" style="margin:0"><h2 style="font-size:16px">Answers</h2><p class="muted">Open a question and post an answer with code and SQL snippets.</p></div>
+  <div class="card" style="margin:0"><h2 style="font-size:16px">Tags</h2><p class="muted">Follow topics like <a class="tag" href="/search?q=sql">sql</a> <a class="tag" href="/search?q=python">python</a>.</p></div>
 </div>
 
-<div class="grid cols-3">
-  <div class="card"><h3>👥 Directory</h3><p class="muted">Search and browse the staff directory with titles, departments, and contact info.</p></div>
-  <div class="card"><h3>📝 Records &amp; comments</h3><p class="muted">Open a person's record and leave comments visible to the team.</p></div>
-  <div class="card"><h3>⚙️ Settings</h3><p class="muted">Export and import your saved portal settings between sessions.</p></div>
-</div>
-
-<p class="muted" style="font-size:12.5px">Cardinal system-under-test · attack-surface
-   behaviour is request-toggled, see <a href="/state">/state</a>.</p>
+<p class="muted" style="font-size:12px;margin-top:20px">Cardinal system-under-test · attack-surface
+   behaviour is request-toggled (<a href="/state">/state</a>).</p>
 {% endblock %}

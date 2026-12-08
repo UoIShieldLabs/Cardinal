@@ -1,0 +1,263 @@
+<!-- Behind-the-scenes Inspector: a focused, DevTools-style view of the lab.
+     Each request becomes a row; expand it for the flow. Two feeds on one
+     timeline: the APP trace (① request → ② SQL → ③ output, from /monitor/events)
+     and WAF activity (blocks + attack detections, from /monitor/waf) — a request
+     the WAF blocks never reaches the app, so the WAF feed is the only place it
+     shows. A "SQL only" filter hides page loads; a "WAF detections" filter hides
+     flagged-but-forwarded detections (blocks are always shown).
+
+     Rendered two ways from this one file:
+       - embedded drawer on every page (base.html include; inspector_full unset)
+       - standalone full-page console at /inspector (inspector_full = true),
+         which survives the WAF's 403 block page. -->
+<div id="insp-tab" title="Behind the scenes — Inspector">◧&nbsp;inspector</div>
+<aside id="insp-pane" aria-label="Inspector">
+  <div class="insp-head">
+    <span>⧉ Inspector{% if inspector_full %} — live{% endif %}</span>
+    <button id="insp-filter" class="insp-toggle on" title="show only requests that ran a query (plus blocks)">⚡ SQL only</button>
+    <button id="insp-waf" class="insp-toggle" title="show WAF detections that were flagged but forwarded (blocks always show)">🛡 WAF detections</button>
+    <span class="insp-status" id="insp-status">live</span>
+    <button id="insp-clear" title="clear">clear</button>
+    <button id="insp-close" title="close">&times;</button>
+  </div>
+  <div id="insp-feed"><div class="insp-empty">Waiting for activity… search, log in, open a question, or run an attack and it appears here.</div></div>
+</aside>
+<style>
+  #insp-tab{position:fixed;right:0;top:120px;z-index:9998;background:#1e1e1e;color:#9cdcfe;
+    border:1px solid #3c3c3c;border-right:0;border-radius:8px 0 0 8px;padding:10px 7px;cursor:pointer;
+    font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.05em;text-transform:uppercase;
+    writing-mode:vertical-rl;transform:rotate(180deg);box-shadow:-2px 2px 8px rgba(0,0,0,.2)}
+  #insp-pane{position:fixed;top:0;right:0;height:100vh;width:460px;max-width:94vw;z-index:9999;
+    background:#1e1e1e;color:#d4d4d4;border-left:1px solid #3c3c3c;display:flex;flex-direction:column;
+    transform:translateX(100%);transition:transform .18s ease;box-shadow:-10px 0 30px rgba(0,0,0,.4);
+    font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  #insp-pane.open{transform:none}
+  /* full-page console (/inspector): fill the viewport, no drawer chrome */
+  #insp-pane.full{position:static;height:100vh;width:100%;max-width:none;transform:none;
+    border-left:0;box-shadow:none}
+  .insp-head{display:flex;align-items:center;gap:9px;padding:9px 12px;background:#252526;
+    border-bottom:1px solid #3c3c3c;font-weight:600;font-size:13px;color:#e8e8e8}
+  .insp-head .insp-status{margin-left:auto;color:#4ec9b0;font-size:11px;font-weight:400}
+  .insp-head button{background:none;border:0;color:#9a9a9a;cursor:pointer;font-size:12px;padding:2px 4px}
+  .insp-head button:hover{color:#fff}
+  .insp-toggle{border:1px solid #3c3c3c !important;border-radius:4px;font-size:11px !important;padding:2px 7px !important}
+  .insp-toggle.on{color:#e5c07b !important;border-color:#5a4d2a !important;background:#2d2a1e}
+  #insp-waf.on{color:#f0a0a0 !important;border-color:#5a2a2a !important;background:#2d1e1e}
+  .insp-head #insp-close{font-size:19px;line-height:1}
+  #insp-feed{overflow:auto;flex:1;padding:0}
+  .insp-empty{color:#6a6a6a;font-size:12px;padding:20px 14px;line-height:1.6}
+
+  .insp-ev{border-bottom:1px solid #2d2d2d}
+  .insp-ev.nosql{opacity:.5}
+  .insp-ev.waf-flag{opacity:.72}
+  .insp-row{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;font-size:12px}
+  .insp-row:hover{background:#2a2d2e}
+  .insp-ev.open .insp-row{background:#094771}
+  .insp-ev.waf-block.open .insp-row{background:#5a1f1f}
+  .insp-dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .st2{background:#4ec9b0}.st3{background:#569cd6}.st4{background:#e5c07b}.st5{background:#f14c4c}
+  .insp-dot.waf-block{background:#f14c4c}.insp-dot.waf-flag{background:#e5c07b}
+  .insp-m{font-weight:700;color:#c586c0;flex:none;min-width:30px;font-size:11px}
+  .insp-m.waf{color:#f0a0a0}
+  .insp-main{flex:1;min-width:0;overflow:hidden}
+  .insp-p{color:#9cdcfe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
+  .insp-prev{color:#dcdcaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;opacity:.85}
+  .insp-prev.waf{color:#f0a0a0}
+  .insp-badge{flex:none;background:#3a3d41;color:#4ec9b0;border-radius:3px;padding:1px 5px;font-size:10px}
+  .insp-code{flex:none;color:#808080;font-size:11px}
+  .insp-time{flex:none;color:#6a6a6a;font-size:10.5px}
+  .insp-rule{display:inline-block;background:#3a2626;color:#f0a0a0;border:1px solid #5a3030;
+    border-radius:3px;padding:0 5px;font-size:10px;margin-right:4px}
+
+  .insp-detail{display:none;padding:2px 12px 12px}
+  .insp-ev.open .insp-detail{display:block}
+  /* ② SQL is the focus for app events */
+  .sql-hero{background:#2a2a1d;border:1px solid #4a4326;border-left:3px solid #e5c07b;border-radius:5px;
+    padding:8px 10px;margin:6px 0}
+  .sql-hero .lbl{color:#e5c07b;font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:4px}
+  .sql-hero pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12.5px/1.55 inherit;color:#dcdcaa}
+  .nosql-note{color:#6a6a6a;font-size:11.5px;padding:6px 0}
+  /* WAF verdict hero */
+  .waf-hero{border-radius:5px;padding:8px 10px;margin:6px 0}
+  .waf-hero.block{background:#2a1a1a;border:1px solid #5a2a2a;border-left:3px solid #f14c4c}
+  .waf-hero.flag{background:#2a261a;border:1px solid #5a4d2a;border-left:3px solid #e5c07b}
+  .waf-hero .lbl{font-size:10px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:4px}
+  .waf-hero.block .lbl{color:#f0a0a0}.waf-hero.flag .lbl{color:#e5c07b}
+  .waf-hero .msg{color:#d4d4d4;margin:2px 0 6px;white-space:pre-wrap;word-break:break-word}
+  .waf-hero .note{color:#9a9a9a;font-size:11px}
+  /* ① request / ③ output are compact supporting lines */
+  .mini{font-size:11px;color:#9a9a9a;padding:2px 0}
+  .mini .t{color:#569cd6;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;margin-right:6px}
+  .mini.out .t{color:#4ec9b0}
+  .mini b{color:#d4d4d4;font-weight:400}
+  .mini .kv{color:#9cdcfe}
+  .rowtbl{color:#ce9178;font-size:11px;margin-top:3px;max-height:150px;overflow:auto}
+  .rowtbl div{padding:1px 0;white-space:pre-wrap;word-break:break-all}
+</style>
+<script>
+(function(){
+  var FULL = {{ 'true' if inspector_full else 'false' }};
+  var tab=document.getElementById('insp-tab'), pane=document.getElementById('insp-pane'),
+      feed=document.getElementById('insp-feed'), statusEl=document.getElementById('insp-status'),
+      filterBtn=document.getElementById('insp-filter'), wafBtn=document.getElementById('insp-waf'),
+      closeBtn=document.getElementById('insp-close');
+  if(FULL){                                   // standalone console: always open, no drawer chrome
+    pane.classList.add('open','full');
+    if(tab) tab.style.display='none';
+    if(closeBtn) closeBtn.style.display='none';
+  } else {
+    tab.onclick=function(){pane.classList.toggle('open')};
+    closeBtn.onclick=function(){pane.classList.remove('open')};
+  }
+  document.getElementById('insp-clear').onclick=function(){events=[];openId=null;render()};
+
+  var offset=0, wafOffset=0, MAX=(FULL?120:60), seq=0, events=[], openId=null,
+      onlySql=true, showWaf=FULL;            // WAF detections: on for full page, off in drawer
+  filterBtn.onclick=function(){ onlySql=!onlySql; filterBtn.classList.toggle('on',onlySql); render(); };
+  wafBtn.classList.toggle('on',showWaf);
+  wafBtn.onclick=function(){ showWaf=!showWaf; wafBtn.classList.toggle('on',showWaf); render(); };
+
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  function fmtTime(ts){ if(typeof ts==='number'){ try{return new Date(ts).toLocaleTimeString([], {hour12:false});}catch(e){} } return esc(ts); }
+  function oneline(s){ return esc(String(s||'').replace(/\s+/g,' ').trim()); }
+  function stClass(s){s=String(s||''); return 'st'+(s.charAt(0)||'2')}
+  function isWaf(ev){ return ev && ev.kind==='waf'; }
+
+  // visibility under the two filters
+  function visible(ev){
+    if(isWaf(ev)) return ev.verdict==='blocked' ? true : showWaf;   // blocks always; flags toggle
+    if(onlySql) return !!ev.sql || String(ev.status)==='403';       // keep queries + (RASP) blocks
+    return true;
+  }
+
+  function inputLine(inp){
+    inp=inp||{}; var parts=[];
+    ['args','form'].forEach(function(src){
+      var o=inp[src]||{}; Object.keys(o).forEach(function(k){
+        var v=o[k]; v=Array.isArray(v)?v.join(','):v;
+        parts.push('<span class="kv">'+esc(k)+'</span>=<b>'+esc(v)+'</b>');
+      });
+    });
+    return parts.length? parts.join(' &nbsp; ') : '<span class="muted">no parameters</span>';
+  }
+  function rowsBlock(out){
+    out=out||{}; var r=out.rows||[], n=(out.rowcount==null?'—':out.rowcount);
+    if(!r.length) return '<span class="mini out"><span class="t">③ output</span><b>'+n+' row(s)</b></span>';
+    var body=r.slice(0,25).map(function(x){
+      if(x&&typeof x==='object'&&!Array.isArray(x))
+        return '<div>'+Object.keys(x).map(function(k){return esc(k)+'='+esc(x[k])}).join('  ')+'</div>';
+      return '<div>'+esc(JSON.stringify(x))+'</div>';
+    }).join('');
+    return '<span class="mini out"><span class="t">③ output</span><b>'+n+' row(s)</b></span><div class="rowtbl">'+body+'</div>';
+  }
+  function ruleBadges(ids){
+    return (ids||[]).map(function(i){return '<span class="insp-rule">'+esc(i)+'</span>';}).join('');
+  }
+  function wafDetail(ev){
+    var blocked = ev.verdict==='blocked';
+    var head = blocked
+      ? '⛔ Blocked at the WAF (Coraza / OWASP CRS)'
+      : '⚠ Flagged by the WAF — logged and forwarded';
+    var engine = ev.engine==='On' ? 'enforcing (proxy :80)'
+               : ev.engine==='DetectionOnly' ? 'detection-only (proxy :8080)'
+               : esc(ev.engine);
+    var note = blocked
+      ? 'Stopped at the proxy — the request never reached the application, so no SQL was built or run.'
+      : 'The WAF flagged this but forwarded it, so the app ran it — its query appears as a separate event on this timeline.';
+    return '<div class="insp-detail">'+
+      '<div class="mini"><span class="t">① request</span><b>'+esc(ev.method)+' '+esc(ev.path)+'</b></div>'+
+      '<div class="mini"><span class="muted">· '+esc(ev.client)+' · '+engine+'</span></div>'+
+      '<div class="waf-hero '+(blocked?'block':'flag')+'">'+
+        '<div class="lbl">'+head+'</div>'+
+        (ev.rule_msg?'<div class="msg">'+esc(ev.rule_msg)+'</div>':'')+
+        '<div>'+(ruleBadges(ev.rule_ids)||'<span class="muted">no rule ids</span>')+'</div>'+
+        '<div class="note">'+note+'</div>'+
+      '</div>'+
+    '</div>';
+  }
+  function appDetail(ev){
+    var sqlPart = ev.sql
+      ? '<div class="sql-hero"><div class="lbl">② sql query</div><pre>'+esc(ev.sql)+'</pre></div>'
+      : '<div class="nosql-note">no database query on this request</div>';
+    return '<div class="insp-detail">'+
+      '<div class="mini"><span class="t">① request</span><b>'+esc(ev.method)+' '+esc(ev.path)+'</b></div>'+
+      '<div class="mini">'+inputLine(ev.input)+' &nbsp; <span class="muted">· '+esc(ev.client)+'</span></div>'+
+      sqlPart+
+      rowsBlock(ev.output)+
+    '</div>';
+  }
+
+  function wafRow(ev){
+    var blocked = ev.verdict==='blocked';
+    var label = blocked ? '⛔ WAF BLOCK' : '⚠ WAF FLAG';
+    var sub = ruleBadges(ev.rule_ids) + (ev.rule_msg?'<span class="insp-prev waf">'+oneline(ev.rule_msg)+'</span>':'');
+    var code = blocked ? '403' : 'fwd';
+    return '<div class="insp-ev waf-'+(blocked?'block':'flag')+(ev._id===openId?' open':'')+'" data-id="'+ev._id+'">'+
+      '<div class="insp-row">'+
+        '<span class="insp-dot '+(blocked?'waf-block':'waf-flag')+'"></span>'+
+        '<span class="insp-m waf">'+label+'</span>'+
+        '<span class="insp-main"><div class="insp-p" title="'+esc(ev.path)+'">'+esc(ev.path)+'</div><div>'+sub+'</div></span>'+
+        '<span class="insp-code">'+code+'</span>'+
+        '<span class="insp-time">'+fmtTime(ev.ts)+'</span>'+
+      '</div>'+ wafDetail(ev) +'</div>';
+  }
+  function appRow(ev){
+    var rowBadge = (ev.output&&ev.output.rowcount!=null) ? '<span class="insp-badge">'+ev.output.rowcount+'r</span>' : '';
+    var main = ev.sql
+      ? '<div class="insp-p" title="'+esc(ev.path)+'">'+esc(ev.path)+'</div><div class="insp-prev">'+oneline(ev.sql)+'</div>'
+      : '<div class="insp-p" title="'+esc(ev.path)+'">'+esc(ev.path)+'</div>';
+    return '<div class="insp-ev'+(ev.sql?'':' nosql')+(ev._id===openId?' open':'')+'" data-id="'+ev._id+'">'+
+      '<div class="insp-row">'+
+        '<span class="insp-dot '+stClass(ev.status)+'"></span>'+
+        '<span class="insp-m">'+esc(ev.method)+'</span>'+
+        '<span class="insp-main">'+main+'</span>'+
+        rowBadge+
+        '<span class="insp-code">'+esc(ev.status)+'</span>'+
+        '<span class="insp-time">'+fmtTime(ev.ts)+'</span>'+
+      '</div>'+ appDetail(ev) +'</div>';
+  }
+
+  function render(){
+    var list = events.filter(visible);
+    if(!list.length){
+      feed.innerHTML='<div class="insp-empty">'+(onlySql
+        ? 'No queries or blocks yet. Search, log in, open a question, or run an attack — try ?impl=concat injections.'
+        : 'Waiting for requests…')+'</div>';
+      return;
+    }
+    feed.innerHTML = list.map(function(ev){ return isWaf(ev) ? wafRow(ev) : appRow(ev); }).join('');
+    Array.prototype.forEach.call(feed.querySelectorAll('.insp-row'), function(row){
+      row.onclick=function(){
+        var id=+row.parentNode.getAttribute('data-id');
+        openId=(openId===id? null : id); render();
+      };
+    });
+  }
+
+  function ingest(resp){            // push fresh events, tag each with a stable id
+    var n=0;
+    (resp && resp.events || []).forEach(function(ev){ ev._id=++seq; events.push(ev); n++; });
+    return n;
+  }
+  function poll(){
+    Promise.all([
+      fetch('/monitor/events?offset='+offset).then(function(r){return r.json()}).catch(function(){return null}),
+      fetch('/monitor/waf?offset='+wafOffset).then(function(r){return r.json()}).catch(function(){return null})
+    ]).then(function(res){
+      var app=res[0], waf=res[1], fresh=0;
+      if(app){ offset=app.offset; fresh+=ingest(app); }
+      if(waf){ wafOffset=waf.offset; fresh+=ingest(waf); }
+      if(fresh){
+        events.sort(function(a,b){ return (b.ts||0)-(a.ts||0); });   // newest first
+        while(events.length>MAX) events.pop();
+        for(var i=0;i<events.length;i++){                            // focus newest query or WAF event
+          if(events[i].sql || isWaf(events[i])){ openId=events[i]._id; break; }
+        }
+        render();
+      }
+      statusEl.textContent=(app||waf)?'live':'…';
+    }).catch(function(){statusEl.textContent='…'}).finally(function(){setTimeout(poll,1000)});
+  }
+  poll();
+})();
+</script>

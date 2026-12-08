@@ -18,6 +18,7 @@ from ..db import (get_conn, SEARCH_IMPLS, filter_directory_by_id,
                   secondorder_lookup, search_directory_gbk)
 from ..rasp import RaspBlocked
 from ..sanitize_server import purify_server
+from .. import trace
 
 bp = Blueprint("directory", __name__)
 
@@ -44,8 +45,8 @@ def _raw_q_bytes(query_string: bytes) -> bytes:
     return b""
 
 
-@bp.route("/myteam")
-def myteam():
+@bp.route("/feed")
+def feed():
     """Second-order demo: 'colleagues in my department', built from the current
     user's STORED status. The status was saved via a parameterized profile
     update (safe), but it is re-used here concatenated into the query (unsafe)."""
@@ -58,9 +59,132 @@ def myteam():
         results, executed_sql = secondorder_lookup(conn, status)  # unsafe re-use
     finally:
         conn.close()
-    return render_template("search.html", active_nav="directory", term="",
+    trace.record_query(executed_sql, results)
+    return render_template("search.html", active_nav="feed", term="",
                            results=results, impl="second-order",
                            executed_sql=executed_sql)
+
+
+@bp.route("/ask", methods=["GET", "POST"])
+def ask():
+    """Ask a new question. The INSERT is parameterized (safe) -- posting content
+    is a benign action; the vulnerable surfaces are search and login."""
+    user = g.get("session", {}).get("user")
+    if not user:
+        return redirect(url_for("auth.login"))
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        body = request.form.get("body", "")
+        tags = request.form.get("tags", "").strip()
+        if title:
+            conn = get_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO questions (title, body, author, tags) VALUES (%s, %s, %s, %s)",
+                        (title, body, user["username"], tags),
+                    )
+                    new_id = cur.lastrowid
+            finally:
+                conn.close()
+            trace.record_query(
+                "INSERT INTO questions (title, body, author, tags) VALUES (%s, %s, %s, %s)  "
+                "-- new question (parameterized)", [])
+            return redirect(url_for("comments.record", record_id=new_id))
+    return render_template("ask.html", active_nav="directory")
+
+
+@bp.route("/tags")
+def tags():
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT tags FROM questions")
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    trace.record_query("SELECT tags FROM questions", rows)
+    counts = {}
+    for r in rows:
+        for t in (r["tags"] or "").split(","):
+            t = t.strip()
+            if t:
+                counts[t] = counts.get(t, 0) + 1
+    taglist = sorted(counts.items(), key=lambda kv: -kv[1])
+    return render_template("tags.html", active_nav="tags", tags=taglist)
+
+
+@bp.route("/users")
+def users():
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, username, display_name, title, department FROM users ORDER BY id"
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    trace.record_query(
+        "SELECT id, username, display_name, title, department FROM users ORDER BY id", rows)
+    return render_template("users.html", active_nav="users", people=rows)
+
+
+@bp.route("/tags/<path:name>")
+def tag_filter(name):
+    """Questions carrying a given tag -- makes the tag links actually filter."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, title, body, author, tags, score, created_at FROM questions "
+                "WHERE FIND_IN_SET(%s, REPLACE(tags, ' ', '')) > 0 "
+                "ORDER BY score DESC LIMIT 100",
+                (name,),
+            )
+            results = cur.fetchall()
+    finally:
+        conn.close()
+    trace.record_query(
+        "SELECT ... FROM questions WHERE tags LIKE %s  -- tag filter (parameterized)", results)
+    return render_template("search.html", active_nav="tags", term="#" + name,
+                           results=results, impl="tag", executed_sql=None)
+
+
+@bp.route("/users/<username>")
+def user_profile(username):
+    """Public profile for one user: their info, questions, and answers."""
+    conn = get_conn()
+    person, qs, ans = None, [], []
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, username, display_name, title, department, bio, homepage, "
+                "reputation, created_at FROM users WHERE username = %s",
+                (username,),
+            )
+            person = cur.fetchone()
+            if person:
+                cur.execute(
+                    "SELECT id, title, score, created_at FROM questions "
+                    "WHERE author = %s ORDER BY created_at DESC LIMIT 50",
+                    (username,),
+                )
+                qs = cur.fetchall()
+                cur.execute(
+                    "SELECT id, question_id, body, score, accepted, created_at FROM answers "
+                    "WHERE author = %s ORDER BY created_at DESC LIMIT 50",
+                    (username,),
+                )
+                ans = cur.fetchall()
+    finally:
+        conn.close()
+    trace.record_query(
+        "SELECT ... FROM users WHERE username = %s  -- profile (parameterized)",
+        [person] if person else [])
+    status = 200 if person else 404
+    return render_template("user_profile.html", active_nav="users",
+                           person=person, questions=qs, answers=ans), status
 
 
 @bp.route("/search")
@@ -97,6 +221,7 @@ def search():
             return _rasp_blocked_page(blocked.verdict)
         finally:
             conn.close()
+        trace.record_query(executed_sql, results)
         return render_template("search.html", active_nav="directory",
                                term=raw_term, results=results, impl=impl,
                                executed_sql=executed_sql)
@@ -120,8 +245,8 @@ def search():
         else:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, name, title, department, email, phone, location "
-                    "FROM directory ORDER BY name LIMIT 100"
+                    "SELECT id, title, body, author, tags, score, created_at "
+                    "FROM questions ORDER BY score DESC LIMIT 100"
                 )
                 results = cur.fetchall()
     except RaspBlocked as blocked:
@@ -129,6 +254,7 @@ def search():
     finally:
         conn.close()
 
+    trace.record_query(executed_sql, results)
     return render_template(
         "search.html",
         active_nav="directory",

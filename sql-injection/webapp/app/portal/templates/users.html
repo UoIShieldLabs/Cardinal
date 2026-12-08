@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Users — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<h1>Users</h1>
+<div class="grid3">
+  {% for p in people %}
+  <a class="card" href="/users/{{ enc(p.username, 'uri') }}" style="margin:0;display:flex;gap:12px;align-items:center;text-decoration:none;color:inherit">
+    <span class="avatar" style="width:40px;height:40px;font-size:15px;background: {{ avatar_color(p.username) }}">{{ enc(initials(p.display_name or p.username), 'html') }}</span>
+    <div>
+      <div><strong>{{ enc(p.display_name or p.username, 'html') }}</strong></div>
+      <div class="muted" style="font-size:12px">{{ enc(p.title, 'html') }}{% if p.department %} · {{ enc(p.department, 'html') }}{% endif %}</div>
+    </div>
+  </a>
+  {% else %}
+  <div class="empty">No users.</div>
+  {% endfor %}
+</div>
+{% endblock %}
