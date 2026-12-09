@@ -40,5 +40,11 @@ PY
     sleep 2
 done
 
+# Every lstart re-seeds the DB to the baseline schema, so drop any stale
+# randomizer manifest from a previous session: with no manifest the app falls
+# back to the baseline names, which match the freshly seeded DB. The randomizer
+# writes a new manifest (and reloads the app) at runtime.
+rm -f /shared/schema.json /shared/rebuild.sql
+
 cd /app
 exec gunicorn -w 2 -b 0.0.0.0:5000 wsgi:app
