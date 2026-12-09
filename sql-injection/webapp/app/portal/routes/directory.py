@@ -15,7 +15,10 @@ from flask import Blueprint, g, redirect, render_template, request, url_for
 from ..config import Config, resolve, DECODE_EXTRA
 from ..db import (get_conn, SEARCH_IMPLS, filter_directory_by_id,
                   search_directory_param_sorted, get_user_status,
-                  secondorder_lookup, search_directory_gbk)
+                  secondorder_lookup, search_directory_gbk,
+                  list_questions, insert_question, list_question_tags,
+                  list_users, questions_by_tag, get_profile,
+                  questions_by_author, answers_by_author)
 from ..rasp import RaspBlocked
 from ..sanitize_server import purify_server
 from .. import trace
@@ -79,17 +82,10 @@ def ask():
         if title:
             conn = get_conn()
             try:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "INSERT INTO questions (title, body, author, tags) VALUES (%s, %s, %s, %s)",
-                        (title, body, user["username"], tags),
-                    )
-                    new_id = cur.lastrowid
+                new_id, sql = insert_question(conn, title, body, user["username"], tags)
             finally:
                 conn.close()
-            trace.record_query(
-                "INSERT INTO questions (title, body, author, tags) VALUES (%s, %s, %s, %s)  "
-                "-- new question (parameterized)", [])
+            trace.record_query(sql, [])
             return redirect(url_for("comments.record", record_id=new_id))
     return render_template("ask.html", active_nav="directory")
 
@@ -98,12 +94,10 @@ def ask():
 def tags():
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT tags FROM questions")
-            rows = cur.fetchall()
+        rows, sql = list_question_tags(conn)
     finally:
         conn.close()
-    trace.record_query("SELECT tags FROM questions", rows)
+    trace.record_query(sql, rows)
     counts = {}
     for r in rows:
         for t in (r["tags"] or "").split(","):
@@ -118,15 +112,10 @@ def tags():
 def users():
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, username, display_name, title, department FROM users ORDER BY id"
-            )
-            rows = cur.fetchall()
+        rows, sql = list_users(conn)
     finally:
         conn.close()
-    trace.record_query(
-        "SELECT id, username, display_name, title, department FROM users ORDER BY id", rows)
+    trace.record_query(sql, rows)
     return render_template("users.html", active_nav="users", people=rows)
 
 
@@ -135,18 +124,10 @@ def tag_filter(name):
     """Questions carrying a given tag -- makes the tag links actually filter."""
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, title, body, author, tags, score, created_at FROM questions "
-                "WHERE FIND_IN_SET(%s, REPLACE(tags, ' ', '')) > 0 "
-                "ORDER BY score DESC LIMIT 100",
-                (name,),
-            )
-            results = cur.fetchall()
+        results, sql = questions_by_tag(conn, name)
     finally:
         conn.close()
-    trace.record_query(
-        "SELECT ... FROM questions WHERE tags LIKE %s  -- tag filter (parameterized)", results)
+    trace.record_query(sql + "  -- tag filter (parameterized)", results)
     return render_template("search.html", active_nav="tags", term="#" + name,
                            results=results, impl="tag", executed_sql=None)
 
@@ -157,31 +138,14 @@ def user_profile(username):
     conn = get_conn()
     person, qs, ans = None, [], []
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, username, display_name, title, department, bio, homepage, "
-                "reputation, created_at FROM users WHERE username = %s",
-                (username,),
-            )
-            person = cur.fetchone()
-            if person:
-                cur.execute(
-                    "SELECT id, title, score, created_at FROM questions "
-                    "WHERE author = %s ORDER BY created_at DESC LIMIT 50",
-                    (username,),
-                )
-                qs = cur.fetchall()
-                cur.execute(
-                    "SELECT id, question_id, body, score, accepted, created_at FROM answers "
-                    "WHERE author = %s ORDER BY created_at DESC LIMIT 50",
-                    (username,),
-                )
-                ans = cur.fetchall()
+        person, sql = get_profile(conn, username)
+        if person:
+            qs, _ = questions_by_author(conn, username)
+            ans, _ = answers_by_author(conn, username)
     finally:
         conn.close()
-    trace.record_query(
-        "SELECT ... FROM users WHERE username = %s  -- profile (parameterized)",
-        [person] if person else [])
+    trace.record_query(sql + "  -- profile (parameterized)",
+                       [person] if person else [])
     status = 200 if person else 404
     return render_template("user_profile.html", active_nav="users",
                            person=person, questions=qs, answers=ans), status
@@ -243,12 +207,7 @@ def search():
             fn = SEARCH_IMPLS.get(impl, SEARCH_IMPLS["concat"])
             results, executed_sql = fn(conn, term, rasp_mode)
         else:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT id, title, body, author, tags, score, created_at "
-                    "FROM questions ORDER BY score DESC LIMIT 100"
-                )
-                results = cur.fetchall()
+            results, executed_sql = list_questions(conn)
     except RaspBlocked as blocked:
         return _rasp_blocked_page(blocked.verdict)
     finally:

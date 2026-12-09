@@ -13,7 +13,10 @@ existing url_for() references continue to work.
 """
 from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
-from ..db import get_conn
+from ..db import (get_conn, VOTE_TABLES, get_question, list_answers, user_votes,
+                  list_comments, insert_answer, get_user_vote, insert_vote,
+                  delete_vote, update_vote, bump_score, get_question_author,
+                  get_answer_accepted, clear_accepts, set_accepted, insert_comment)
 from .. import trace
 
 bp = Blueprint("comments", __name__)
@@ -31,54 +34,28 @@ def record(record_id):
             # Stored verbatim via a PARAMETERIZED insert; render-time encoding
             # decides XSS safety. The body may be SQL/code -- legitimate on a Q&A
             # board, and inert here because it is bound as data.
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO answers (question_id, author, body) VALUES (%s, %s, %s)",
-                    (record_id, author, request.form.get("body", "")),
-                )
-            trace.record_query(
-                "INSERT INTO answers (question_id, author, body) VALUES (%s, %s, %s)  "
-                "-- body bound as a parameter (inert)", [])
+            _, sql = insert_answer(conn, record_id, author, request.form.get("body", ""))
+            trace.record_query(sql, [])
             flash("Answer posted.", "ok")
             return redirect(url_for("comments.record", record_id=record_id))
 
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, title, body, author, tags, score, created_at "
-                "FROM questions WHERE id=%s",
-                (record_id,),
-            )
-            question = cur.fetchone()
-            cur.execute(
-                "SELECT id, author, body, score, accepted, created_at FROM answers "
-                "WHERE question_id=%s ORDER BY accepted DESC, score DESC, created_at",
-                (record_id,),
-            )
-            answer_rows = cur.fetchall()
-            if user:   # which way the current user has already voted (for highlighting)
-                cur.execute(
-                    "SELECT target_type, target_id, value FROM votes WHERE user_id=%s",
-                    (user["id"],))
-                for v in cur.fetchall():
-                    prefix = "q:" if v["target_type"] == "question" else "a:"
-                    my_votes[prefix + str(v["target_id"])] = v["value"]
-            # comment threads for the question and each answer
-            ans_ids = [a["id"] for a in answer_rows]
-            cur.execute(
-                "SELECT author, body, parent_type, parent_id, created_at FROM comments "
-                "WHERE (parent_type='question' AND parent_id=%s) "
-                "OR (parent_type='answer' AND parent_id IN %s) ORDER BY created_at",
-                (record_id, tuple(ans_ids) if ans_ids else (0,)),
-            )
-            for c in cur.fetchall():
-                key = ("q:" if c["parent_type"] == "question" else "a:") + str(c["parent_id"])
-                comments_by.setdefault(key, []).append(c)
+        question, qsql = get_question(conn, record_id)
+        answer_rows, _ = list_answers(conn, record_id)
+        if user:   # which way the current user has already voted (for highlighting)
+            votes, _ = user_votes(conn, user["id"])
+            for v in votes:
+                prefix = "q:" if v["target_type"] == "question" else "a:"
+                my_votes[prefix + str(v["target_id"])] = v["value"]
+        # comment threads for the question and each answer
+        ans_ids = [a["id"] for a in answer_rows]
+        comment_rows, _ = list_comments(conn, record_id, ans_ids)
+        for c in comment_rows:
+            key = ("q:" if c["parent_type"] == "question" else "a:") + str(c["parent_id"])
+            comments_by.setdefault(key, []).append(c)
     finally:
         conn.close()
 
-    trace.record_query(
-        "SELECT id, title, body, author, tags, score, created_at FROM questions WHERE id=%s",
-        [question] if question else [])
+    trace.record_query(qsql, [question] if question else [])
 
     if not question:
         return render_template("record.html", active_nav="directory", question=None,
@@ -87,10 +64,6 @@ def record(record_id):
     return render_template("record.html", active_nav="directory", question=question,
                            answers=answer_rows, is_owner=is_owner, my_votes=my_votes,
                            comments_by=comments_by)
-
-
-# Target tables keyed by vote target_type (fixed whitelist -- never user input).
-_VOTE_TABLES = {"question": "questions", "answer": "answers"}
 
 
 @bp.route("/vote", methods=["POST"])
@@ -106,52 +79,32 @@ def vote():
     value = request.form.get("value", type=int)
     qid = request.form.get("qid", type=int) or target_id
 
-    if target_type not in _VOTE_TABLES or target_id is None or value not in (1, -1):
+    if target_type not in VOTE_TABLES or target_id is None or value not in (1, -1):
         return redirect(url_for("comments.record", record_id=qid))
     if not user:                                   # voting requires an account
         return redirect(url_for("auth.login"))
 
-    table = _VOTE_TABLES[target_type]
+    table = VOTE_TABLES[target_type]
     tag = " -- user=%s %s #%s" % (user["id"], target_type, target_id)
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, value FROM votes "
-                "WHERE user_id=%s AND target_type=%s AND target_id=%s",
-                (user["id"], target_type, target_id),
-            )
-            existing = cur.fetchone()
-            trace.record_query(
-                "SELECT id, value FROM votes "
-                "WHERE user_id=%s AND target_type=%s AND target_id=%s" + tag,
-                [existing] if existing else [])
-            if not existing:
-                cur.execute(
-                    "INSERT INTO votes (user_id, target_type, target_id, value) "
-                    "VALUES (%s, %s, %s, %s)",
-                    (user["id"], target_type, target_id, value),
-                )
-                delta = value
-                trace.record_query(
-                    "INSERT INTO votes (user_id, target_type, target_id, value) "
-                    "VALUES (%s, %s, %s, %s)  -- cast " + ("+1" if value == 1 else "-1") + " vote", [])
-            elif existing["value"] == value:
-                cur.execute("DELETE FROM votes WHERE id=%s", (existing["id"],))
-                delta = -value
-                trace.record_query("DELETE FROM votes WHERE id=%s  -- removed your vote (toggle off)", [])
-            else:
-                cur.execute("UPDATE votes SET value=%s WHERE id=%s", (value, existing["id"]))
-                delta = 2 * value
-                trace.record_query(
-                    "UPDATE votes SET value=%s WHERE id=%s  -- switched to " + ("+1" if value == 1 else "-1"), [])
-            cur.execute(
-                "UPDATE " + table + " SET score = score + %s WHERE id=%s",
-                (delta, target_id),
-            )
-            trace.record_query(
-                "UPDATE " + table + " SET score = score + %s WHERE id=%s"
-                "  -- score " + ("%+d" % delta) + " on " + target_type + " #" + str(target_id), [])
+        existing, sql = get_user_vote(conn, user["id"], target_type, target_id)
+        trace.record_query(sql + tag, [existing] if existing else [])
+        if not existing:
+            sql = insert_vote(conn, user["id"], target_type, target_id, value)
+            delta = value
+            trace.record_query(sql + "  -- cast " + ("+1" if value == 1 else "-1") + " vote", [])
+        elif existing["value"] == value:
+            sql = delete_vote(conn, existing["id"])
+            delta = -value
+            trace.record_query(sql + "  -- removed your vote (toggle off)", [])
+        else:
+            sql = update_vote(conn, existing["id"], value)
+            delta = 2 * value
+            trace.record_query(sql + "  -- switched to " + ("+1" if value == 1 else "-1"), [])
+        sql = bump_score(conn, table, target_id, delta)
+        trace.record_query(
+            sql + "  -- score " + ("%+d" % delta) + " on " + target_type + " #" + str(target_id), [])
     finally:
         conn.close()
     return redirect(url_for("comments.record", record_id=qid))
@@ -168,25 +121,16 @@ def accept():
         return redirect(url_for("comments.record", record_id=qid or 0))
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT author FROM questions WHERE id=%s", (qid,))
-            q = cur.fetchone()
-            trace.record_query(
-                "SELECT author FROM questions WHERE id=%s  -- ownership check", [q] if q else [])
-            if not q or q["author"] != user["username"]:   # only the asker may accept
-                return redirect(url_for("comments.record", record_id=qid))
-            cur.execute("SELECT accepted FROM answers WHERE id=%s AND question_id=%s",
-                        (answer_id, qid))
-            a = cur.fetchone()
-            if not a:
-                return redirect(url_for("comments.record", record_id=qid))
-            cur.execute("UPDATE answers SET accepted=0 WHERE question_id=%s", (qid,))
-            trace.record_query(
-                "UPDATE answers SET accepted=0 WHERE question_id=%s  -- clear previous accept", [])
-            if not a["accepted"]:                          # toggle on if it was off
-                cur.execute("UPDATE answers SET accepted=1 WHERE id=%s", (answer_id,))
-                trace.record_query(
-                    "UPDATE answers SET accepted=1 WHERE id=%s  -- accept answer #" + str(answer_id), [])
+        q, sql = get_question_author(conn, qid)
+        trace.record_query(sql, [q] if q else [])
+        if not q or q["author"] != user["username"]:   # only the asker may accept
+            return redirect(url_for("comments.record", record_id=qid))
+        a, _ = get_answer_accepted(conn, answer_id, qid)
+        if not a:
+            return redirect(url_for("comments.record", record_id=qid))
+        trace.record_query(clear_accepts(conn, qid), [])
+        if not a["accepted"]:                          # toggle on if it was off
+            trace.record_query(set_accepted(conn, answer_id) + " #" + str(answer_id), [])
     finally:
         conn.close()
     return redirect(url_for("comments.record", record_id=qid))
@@ -206,15 +150,9 @@ def comment():
     author = user["username"] if user else "anonymous"
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO comments (user_id, author, parent_type, parent_id, body) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (user["id"] if user else None, author, parent_type, parent_id, body),
-            )
+        sql = insert_comment(conn, user["id"] if user else None, author,
+                             parent_type, parent_id, body)
     finally:
         conn.close()
-    trace.record_query(
-        "INSERT INTO comments (user_id, author, parent_type, parent_id, body) "
-        "VALUES (%s, %s, %s, %s, %s)  -- comment (parameterized)", [])
+    trace.record_query(sql, [])
     return redirect(url_for("comments.record", record_id=qid))

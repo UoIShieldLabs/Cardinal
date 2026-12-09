@@ -8,7 +8,7 @@ sink renders it -- the context, not the bytes, decides.
 """
 from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
-from ..db import get_conn
+from ..db import get_conn, update_profile, get_profile_self
 
 bp = Blueprint("profile", __name__)
 
@@ -28,28 +28,15 @@ def profile():
         if request.method == "POST":
             # Stored as-is: no server-side sanitisation. The XSS_ENCODING toggle
             # governs safety at *render* time, per sink, not at storage time.
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE users SET display_name=%s, bio=%s, status=%s, homepage=%s "
-                    "WHERE id=%s",
-                    (
-                        request.form.get("display_name", ""),
-                        request.form.get("bio", ""),
-                        request.form.get("status", ""),
-                        request.form.get("homepage", ""),
-                        user["id"],
-                    ),
-                )
+            update_profile(conn, user["id"],
+                           request.form.get("display_name", ""),
+                           request.form.get("bio", ""),
+                           request.form.get("status", ""),
+                           request.form.get("homepage", ""))
             flash("Profile saved.", "ok")
             return redirect(url_for("profile.profile"))
 
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, username, display_name, title, department, bio, status, homepage "
-                "FROM users WHERE id=%s",
-                (user["id"],),
-            )
-            row = cur.fetchone()
+        row, _ = get_profile_self(conn, user["id"])
     finally:
         conn.close()
 
