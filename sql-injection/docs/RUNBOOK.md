@@ -245,3 +245,9 @@ is the measurement.
   instance was created), and whether the secret appeared in a response (in-band vs
   blind). It does no SQL, so it is not itself injectable. `GET /scoreboard` returns
   the log as JSON.
+- **Safety net (auto-verify after each shuffle):** `randomize.sh` runs
+  `./randomizer/safety_net.py` after every reshuffle — it drives each documented
+  attack against the new instance using the manifest names and confirms each still
+  recovers the new secret (answer key = the manifest). A broken vulnerability is
+  flagged loudly (and the instance still stays up). Run it standalone any time, and
+  skip it during a reshuffle with `CARDINAL_SKIP_VERIFY=1`.
