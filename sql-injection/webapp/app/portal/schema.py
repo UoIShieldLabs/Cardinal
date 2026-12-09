@@ -45,6 +45,20 @@ _BASELINE = {
         "votes": {"name": "votes", "cols": {
             "id": "id", "user_id": "user_id", "target_type": "target_type",
             "target_id": "target_id", "value": "value", "created_at": "created_at"}},
+        "api_keys": {"name": "api_keys", "cols": {
+            "id": "id", "user_id": "user_id", "api_key": "api_key", "label": "label"}},
+        "settings": {"name": "settings", "cols": {
+            "id": "id", "name": "name", "value": "value"}},
+        "tags": {"name": "tags", "cols": {
+            "id": "id", "name": "name", "description": "description"}},
+        "question_tags": {"name": "question_tags", "cols": {
+            "id": "id", "question_id": "question_id", "tag_id": "tag_id"}},
+        "audit_log": {"name": "audit_log", "cols": {
+            "id": "id", "user_id": "user_id", "action": "action", "detail": "detail",
+            "ip_address": "ip_address", "created_at": "created_at"}},
+        "notifications": {"name": "notifications", "cols": {
+            "id": "id", "user_id": "user_id", "message": "message",
+            "is_read": "is_read", "created_at": "created_at"}},
     },
     # The question-search projection, in display order (logical column keys).
     "search_select": ["id", "title", "body", "author", "tags", "score", "created_at"],

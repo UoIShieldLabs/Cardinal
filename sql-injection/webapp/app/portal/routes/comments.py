@@ -16,7 +16,8 @@ from flask import Blueprint, flash, g, redirect, render_template, request, url_f
 from ..db import (get_conn, VOTE_TABLES, get_question, list_answers, user_votes,
                   list_comments, insert_answer, get_user_vote, insert_vote,
                   delete_vote, update_vote, bump_score, get_question_author,
-                  get_answer_accepted, clear_accepts, set_accepted, insert_comment)
+                  get_answer_accepted, clear_accepts, set_accepted, insert_comment,
+                  notify, user_id_for, log_event)
 from .. import trace
 
 bp = Blueprint("comments", __name__)
@@ -35,6 +36,14 @@ def record(record_id):
             # decides XSS safety. The body may be SQL/code -- legitimate on a Q&A
             # board, and inert here because it is bound as data.
             _, sql = insert_answer(conn, record_id, author, request.form.get("body", ""))
+            # Notify the question's author (notifications written by real activity).
+            q, _ = get_question_author(conn, record_id)
+            if user and q and q.get("author"):
+                target = user_id_for(conn, q["author"])
+                if target and target != user["id"]:
+                    notify(conn, target, "%s answered your question." % author)
+                log_event(conn, user["id"], "post_answer", "posted an answer",
+                          request.remote_addr)
             trace.record_query(sql, [])
             flash("Answer posted.", "ok")
             return redirect(url_for("comments.record", record_id=record_id))
@@ -105,6 +114,8 @@ def vote():
         sql = bump_score(conn, table, target_id, delta)
         trace.record_query(
             sql + "  -- score " + ("%+d" % delta) + " on " + target_type + " #" + str(target_id), [])
+        log_event(conn, user["id"], "vote",
+                  "cast a vote on %s #%s" % (target_type, target_id), request.remote_addr)
     finally:
         conn.close()
     return redirect(url_for("comments.record", record_id=qid))

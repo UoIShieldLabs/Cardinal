@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Notifications — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<div class="row-head"><h1 style="margin:0">Notifications</h1></div>
+<p class="muted" style="margin:0 0 12px">Updates on your questions and activity.</p>
+
+<div class="qlist">
+  {% for n in items %}
+  <div class="card" style="margin:0 0 8px;{{ '' if n.is_read else 'border-left:3px solid #4a7' }}">
+    <div>{{ enc(n.message, 'html') }}</div>
+    <div class="muted" style="font-size:12px;margin-top:6px">
+      {{ 'read' if n.is_read else 'new' }}{% if n.created_at %} · {{ n.created_at }}{% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="empty">No notifications yet.</div>
+  {% endfor %}
+</div>
+{% endblock %}

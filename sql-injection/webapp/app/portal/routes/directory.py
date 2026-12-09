@@ -16,9 +16,11 @@ from ..config import Config, resolve, DECODE_EXTRA
 from ..db import (get_conn, SEARCH_IMPLS, filter_directory_by_id,
                   search_directory_param_sorted, get_user_status,
                   secondorder_lookup, search_directory_gbk,
-                  list_questions, insert_question, list_question_tags,
-                  list_users, questions_by_tag, get_profile,
-                  questions_by_author, answers_by_author)
+                  list_questions, insert_question,
+                  list_users, get_profile,
+                  questions_by_author, answers_by_author,
+                  list_tags, questions_by_tag_id, tag_by_id, tag_id_by_name,
+                  link_question_tags, lookup_setting, list_activity, log_event)
 from ..rasp import RaspBlocked
 from ..sanitize_server import purify_server
 from .. import trace
@@ -83,6 +85,9 @@ def ask():
             conn = get_conn()
             try:
                 new_id, sql = insert_question(conn, title, body, user["username"], tags)
+                link_question_tags(conn, new_id, tags)       # populate tags/question_tags
+                log_event(conn, user["id"], "post_question", "created a question",
+                          request.remote_addr)
             finally:
                 conn.close()
             trace.record_query(sql, [])
@@ -92,20 +97,19 @@ def ask():
 
 @bp.route("/tags")
 def tags():
+    """Tag catalog, read from the `tags` table (name + description + a count via a
+    JOIN on question_tags). The optional ?q= search is a reflected SQLi sink."""
+    q = request.args.get("q")
+    rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
     conn = get_conn()
     try:
-        rows, sql = list_question_tags(conn)
+        rows, sql = list_tags(conn, q, rasp_mode)
+    except RaspBlocked as blocked:
+        return _rasp_blocked_page(blocked.verdict)
     finally:
         conn.close()
     trace.record_query(sql, rows)
-    counts = {}
-    for r in rows:
-        for t in (r["tags"] or "").split(","):
-            t = t.strip()
-            if t:
-                counts[t] = counts.get(t, 0) + 1
-    taglist = sorted(counts.items(), key=lambda kv: -kv[1])
-    return render_template("tags.html", active_nav="tags", tags=taglist)
+    return render_template("tags.html", active_nav="tags", tags=rows, q=q or "")
 
 
 @bp.route("/users")
@@ -121,15 +125,28 @@ def users():
 
 @bp.route("/tags/<path:name>")
 def tag_filter(name):
-    """Questions carrying a given tag -- makes the tag links actually filter."""
+    """Questions carrying a tag, via a JOIN on question_tags. The tag id comes
+    from the catalog link (?id=); it is concatenated WITHOUT quotes, so this is a
+    numeric-context SQLi sink (the /search?id= twin, on a join)."""
+    rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
+    tag_id = request.args.get("id")      # numeric sink when present
     conn = get_conn()
     try:
-        results, sql = questions_by_tag(conn, name)
+        if tag_id is None:               # bare /tags/<name>: resolve id safely
+            resolved = tag_id_by_name(conn, name)
+            if resolved is None:
+                return render_template("search.html", active_nav="tags",
+                                       term="#" + name, results=[], impl="tag",
+                                       executed_sql=None)
+            tag_id = str(resolved)
+        results, sql = questions_by_tag_id(conn, tag_id, rasp_mode)
+    except RaspBlocked as blocked:
+        return _rasp_blocked_page(blocked.verdict)
     finally:
         conn.close()
-    trace.record_query(sql + "  -- tag filter (parameterized)", results)
+    trace.record_query(sql, results)
     return render_template("search.html", active_nav="tags", term="#" + name,
-                           results=results, impl="tag", executed_sql=None)
+                           results=results, impl="tag", executed_sql=sql)
 
 
 @bp.route("/users/<username>")
@@ -242,3 +259,40 @@ def teamsearch():
     return render_template("search.html", active_nav="directory",
                         term=term, results=results, impl="teamsearch",
                         executed_sql=executed_sql)
+
+
+@bp.route("/config")
+def config_lookup():
+    """Public site-config lookup. ?key= names a setting; it is concatenated into
+    the query, so it is a SQLi sink -- a direct path to secret settings (the
+    maintenance flag, smtp password) once an attacker guesses or unions the rows."""
+    key = request.args.get("key", "site_name")
+    rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
+    conn = get_conn()
+    try:
+        rows, sql = lookup_setting(conn, key, rasp_mode)
+    except RaspBlocked as blocked:
+        return _rasp_blocked_page(blocked.verdict)
+    finally:
+        conn.close()
+    trace.record_query(sql, rows)
+    return render_template("config.html", active_nav="", key=key,
+                           rows=rows, executed_sql=sql)
+
+
+@bp.route("/activity")
+def activity():
+    """Site activity feed from audit_log. The optional ?user= filter is
+    concatenated into a sub-select, so it is a blind/second-order-style SQLi sink."""
+    user = request.args.get("user")
+    rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
+    conn = get_conn()
+    try:
+        rows, sql = list_activity(conn, user, rasp_mode=rasp_mode)
+    except RaspBlocked as blocked:
+        return _rasp_blocked_page(blocked.verdict)
+    finally:
+        conn.close()
+    trace.record_query(sql, rows)
+    return render_template("activity.html", active_nav="activity",
+                           rows=rows, user=user or "", executed_sql=sql)

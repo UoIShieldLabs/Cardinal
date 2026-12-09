@@ -214,10 +214,13 @@ is the measurement.
   the admin account is `dmccoy`.
 - **Passwords live in a separate `credentials` table** (`user_id -> password`), not in
   `users`. Extraction joins it back: `... FROM users u JOIN credentials c ON c.user_id=u.id`.
-- The schema is a realistic ~16-table Q&A app (users, credentials, roles, user_roles,
-  sessions, questions, answers, comments, tags, question_tags, votes, api_keys,
-  password_resets, audit_log, notifications, settings) — plenty to enumerate, and
-  several tables hold secrets (passwords, session tokens, API keys, reset tokens).
+- The schema is a realistic 12-table Q&A app, every table wired to a real feature
+  (users, credentials, questions, answers, comments, votes, tags, question_tags,
+  api_keys, settings, audit_log, notifications) — plenty to enumerate, and several
+  tables hold secrets (passwords, API keys, the maintenance flag, the smtp password).
+  Feature routes add more sinks: tag search (`/tags?q=`), tag filter by id
+  (`/tags/<t>?id=`), a settings lookup (`/config?key=`), an activity filter
+  (`/activity?user=`), and an API-keys label filter (`/keys?label=`).
 - `questions` search selects **7** columns (`id,title,body,author,tags,score,created_at`)
   — UNION payloads must supply 7.
 - SQL-comment style in the browser: `-- -` (dash space dash); don't use `#` in the URL bar.

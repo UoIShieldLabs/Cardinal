@@ -8,7 +8,7 @@ attack is an input like  ' OR '1'='1' --  that rewrites the query's structure.
 from flask import Blueprint, g, make_response, redirect, render_template, request, url_for
 
 from ..config import Config, resolve
-from ..db import get_conn, LOGIN_IMPLS
+from ..db import get_conn, LOGIN_IMPLS, log_event
 from ..rasp import RaspBlocked
 from .. import session as sess
 from .. import trace
@@ -33,6 +33,8 @@ def login():
     conn = get_conn()
     try:
         row, executed_sql = fn(conn, username, password, rasp_mode)
+        if row:
+            log_event(conn, row["id"], "login", "successful login", request.remote_addr)
     except RaspBlocked as blocked:
         v = blocked.verdict
         return render_template(

@@ -36,6 +36,20 @@ def _avatar_color(name):
     return _AVATAR_COLORS[sum(ord(c) for c in str(name)) % len(_AVATAR_COLORS)]
 
 
+def _site_name():
+    """The site name from the `settings` table, shown in the header. Best-effort:
+    returns None if the DB is unreachable so page rendering never fails on it."""
+    try:
+        from .db import get_conn, site_setting
+        conn = get_conn()
+        try:
+            return site_setting(conn, "site_name")
+        finally:
+            conn.close()
+    except Exception:
+        return None
+
+
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
@@ -82,6 +96,7 @@ def create_app():
             "initials": _initials,
             "avatar_color": _avatar_color,
             "sanitize_on": g.get("sanitize_on", False),
+            "site_name": _site_name(),
         }
 
     @app.after_request

@@ -29,6 +29,12 @@ _C = S.t("credentials")
 _A = S.t("answers")
 _CM = S.t("comments")
 _V = S.t("votes")
+_AK = S.t("api_keys")
+_ST = S.t("settings")
+_TG = S.t("tags")
+_QT = S.t("question_tags")
+_AL = S.t("audit_log")
+_NT = S.t("notifications")
 _Q_TABLE = _Q.name
 _Q_COLS = S.questions_projection()      # "id AS id, title AS title, ..."
 _Q_SEARCH = _Q.c("title")               # the searchable column
@@ -452,6 +458,185 @@ def insert_comment(conn, user_id, author, parent_type, parent_id, body):
     with conn.cursor() as cur:
         cur.execute(sql, (user_id, author, parent_type, parent_id, body))
     return sql + "  -- comment (parameterized)"
+
+
+# --- Tags (catalog + relational filter) -------------------------------------
+def list_tags(conn, q=None, rasp_mode="off"):
+    """Tag catalog from the `tags` table, with a per-tag question count via a
+    JOIN on `question_tags`. VULNERABLE when a search term is given: `q` is
+    concatenated into a LIKE over the tag name (a reflected sink on a new table)."""
+    proj = (f"t.{_TG.c('id')} AS id, t.{_TG.c('name')} AS name, "
+            f"t.{_TG.c('description')} AS description, COUNT(qt.{_QT.c('id')}) AS n")
+    base = (f"SELECT {proj} FROM {_TG.name} t "
+            f"LEFT JOIN {_QT.name} qt ON qt.{_QT.c('tag_id')} = t.{_TG.c('id')}")
+    grp = f" GROUP BY t.{_TG.c('id')} ORDER BY n DESC"
+    if q:
+        sql = base + f" WHERE t.{_TG.c('name')} LIKE '%" + q + "%'" + grp
+        rasp.guard(sql, base + f" WHERE t.{_TG.c('name')} LIKE %s" + grp,
+                   rasp_mode, route="tags:search")
+    else:
+        sql = base + grp
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        return cur.fetchall(), sql
+
+
+def questions_by_tag_id(conn, id_expr, rasp_mode="off"):
+    """Questions carrying a tag, via a JOIN on `question_tags`. VULNERABLE: the
+    tag id is concatenated WITHOUT quotes (numeric context), so a quote-escaping
+    sanitizer has nothing to escape -- the twin of the /search?id= sink, on a join."""
+    cols = ["id", "title", "body", "author", "tags", "score", "created_at"]
+    proj = ", ".join("q.%s AS %s" % (_Q.c(k), k) for k in cols)
+    sql = (f"SELECT {proj} FROM {_Q.name} q JOIN {_QT.name} qt "
+           f"ON qt.{_QT.c('question_id')} = q.{_Q.c('id')} "
+           f"WHERE qt.{_QT.c('tag_id')} = " + id_expr + f" ORDER BY q.{_Q.c('score')} DESC LIMIT 100")
+    intended = (f"SELECT {proj} FROM {_Q.name} q JOIN {_QT.name} qt "
+                f"ON qt.{_QT.c('question_id')} = q.{_Q.c('id')} "
+                f"WHERE qt.{_QT.c('tag_id')} = %s ORDER BY q.{_Q.c('score')} DESC LIMIT 100")
+    rasp.guard(sql, intended, rasp_mode, route="tags:filter")
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        return cur.fetchall(), sql
+
+
+def tag_by_id(conn, tag_id):
+    """Safe parameterized lookup of a tag's name (for the filter page heading)."""
+    sql = f"SELECT {_TG.c('name')} AS name FROM {_TG.name} WHERE {_TG.c('id')} = %s"
+    with conn.cursor() as cur:
+        cur.execute(sql, (tag_id,))
+        return cur.fetchone(), sql
+
+
+def tag_id_by_name(conn, name):
+    """Safe parameterized name -> id (used when a tag link carries no id)."""
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {_TG.c('id')} AS id FROM {_TG.name} WHERE {_TG.c('name')} = %s",
+                    (name,))
+        row = cur.fetchone()
+    return (row or {}).get("id")
+
+
+def link_question_tags(conn, question_id, tags_str):
+    """On posting a question, find-or-create each tag and link it in
+    question_tags, so the tag catalog and filter stay coherent. Parameterized."""
+    for raw in (tags_str or "").split(","):
+        name = raw.strip()
+        if not name:
+            continue
+        tid = tag_id_by_name(conn, name)
+        if tid is None:
+            with conn.cursor() as cur:
+                cur.execute(f"INSERT INTO {_TG.name} ({_TG.c('name')}, {_TG.c('description')}) "
+                            f"VALUES (%s, %s)", (name, "Questions about %s" % name))
+                tid = cur.lastrowid
+        with conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {_QT.name} ({_QT.c('question_id')}, {_QT.c('tag_id')}) "
+                        f"VALUES (%s, %s)", (question_id, tid))
+
+
+# --- Settings (site config + a public lookup) -------------------------------
+def site_setting(conn, key):
+    """SAFE parameterized read of one setting (used for the site name in the header)."""
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {_ST.c('value')} AS value FROM {_ST.name} WHERE {_ST.c('name')} = %s",
+                    (key,))
+        row = cur.fetchone()
+    return (row or {}).get("value")
+
+
+def lookup_setting(conn, key_expr, rasp_mode="off"):
+    """Public config lookup. VULNERABLE: the key is concatenated into the query,
+    so `' UNION SELECT ...` (or a key naming the secret row) reaches every setting,
+    including smtp_password and the maintenance flag."""
+    sql = (f"SELECT {_ST.c('name')} AS name, {_ST.c('value')} AS value FROM {_ST.name} "
+           f"WHERE {_ST.c('name')} = '" + key_expr + "'")
+    rasp.guard(sql, f"SELECT {_ST.c('name')} AS name, {_ST.c('value')} AS value FROM {_ST.name} WHERE {_ST.c('name')} = %s",
+               rasp_mode, route="config:lookup")
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        return cur.fetchall(), sql
+
+
+# --- API keys (developer settings) ------------------------------------------
+def list_api_keys(conn, user_id, label_expr=None, rasp_mode="off"):
+    """The signed-in user's API keys. VULNERABLE: an optional label filter is
+    concatenated, so `' OR '1'='1` escapes the user_id scope and dumps everyone's
+    keys (an access-control bypass through injection)."""
+    proj = (f"{_AK.c('id')} AS id, {_AK.c('user_id')} AS user_id, "
+            f"{_AK.c('api_key')} AS api_key, {_AK.c('label')} AS label")
+    if label_expr is not None:
+        sql = (f"SELECT {proj} FROM {_AK.name} WHERE {_AK.c('user_id')} = " + str(int(user_id))
+               + f" AND {_AK.c('label')} LIKE '%" + label_expr + "%'")
+        rasp.guard(sql, f"SELECT {proj} FROM {_AK.name} WHERE {_AK.c('user_id')} = %s AND {_AK.c('label')} LIKE %s",
+                   rasp_mode, route="keys:filter")
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            return cur.fetchall(), sql
+    sql = f"SELECT {proj} FROM {_AK.name} WHERE {_AK.c('user_id')} = %s"
+    with conn.cursor() as cur:
+        cur.execute(sql, (user_id,))
+        return cur.fetchall(), sql
+
+
+# --- Activity feed (audit log) ----------------------------------------------
+def list_activity(conn, user_expr=None, limit=50, rasp_mode="off"):
+    """Recent activity from `audit_log`. VULNERABLE: an optional user filter is
+    concatenated into a sub-select, so it is a blind/second-order-style sink."""
+    proj = (f"a.{_AL.c('action')} AS action, a.{_AL.c('detail')} AS detail, "
+            f"a.{_AL.c('ip_address')} AS ip_address, a.{_AL.c('created_at')} AS created_at, "
+            f"u.{_U.c('username')} AS username")
+    frm = (f"FROM {_AL.name} a LEFT JOIN {_U.name} u ON u.{_U.c('id')} = a.{_AL.c('user_id')}")
+    if user_expr:
+        sql = (f"SELECT {proj} {frm} WHERE a.{_AL.c('user_id')} = "
+               f"(SELECT {_U.c('id')} FROM {_U.name} WHERE {_U.c('username')} = '" + user_expr
+               + f"') ORDER BY a.{_AL.c('created_at')} DESC LIMIT {int(limit)}")
+        rasp.guard(sql, f"SELECT {proj} {frm} WHERE a.{_AL.c('user_id')} = (SELECT {_U.c('id')} FROM {_U.name} WHERE {_U.c('username')} = %s) ORDER BY ... LIMIT {int(limit)}",
+                   rasp_mode, route="activity:filter")
+    else:
+        sql = f"SELECT {proj} {frm} ORDER BY a.{_AL.c('created_at')} DESC LIMIT {int(limit)}"
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        return cur.fetchall(), sql
+
+
+def log_event(conn, user_id, action, detail, ip=None):
+    """SAFE parameterized write of an activity row (called on login/post/vote)."""
+    sql = (f"INSERT INTO {_AL.name} "
+           f"({_AL.c('user_id')}, {_AL.c('action')}, {_AL.c('detail')}, {_AL.c('ip_address')}) "
+           f"VALUES (%s, %s, %s, %s)")
+    with conn.cursor() as cur:
+        cur.execute(sql, (user_id, action, detail, ip))
+    return sql
+
+
+# --- Notifications -----------------------------------------------------------
+def list_notifications(conn, user_id):
+    """SAFE parameterized read of the signed-in user's notifications."""
+    sql = (f"SELECT {_NT.c('id')} AS id, {_NT.c('message')} AS message, "
+           f"{_NT.c('is_read')} AS is_read, {_NT.c('created_at')} AS created_at "
+           f"FROM {_NT.name} WHERE {_NT.c('user_id')} = %s ORDER BY {_NT.c('created_at')} DESC LIMIT 50")
+    with conn.cursor() as cur:
+        cur.execute(sql, (user_id,))
+        return cur.fetchall(), sql
+
+
+def notify(conn, user_id, message):
+    """Create a notification (stored via a parameterized insert; the message is a
+    stored-XSS surface at render time, like answers and comments)."""
+    sql = (f"INSERT INTO {_NT.name} ({_NT.c('user_id')}, {_NT.c('message')}, {_NT.c('is_read')}) "
+           f"VALUES (%s, %s, 0)")
+    with conn.cursor() as cur:
+        cur.execute(sql, (user_id, message))
+    return sql
+
+
+def user_id_for(conn, username):
+    """SAFE parameterized username -> id (used to route notifications)."""
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {_U.c('id')} AS id FROM {_U.name} WHERE {_U.c('username')} = %s",
+                    (username,))
+        row = cur.fetchone()
+    return (row or {}).get("id")
 
 
 # Dispatch helpers keyed by the resolved SQL_IMPL toggle.

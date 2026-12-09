@@ -51,28 +51,6 @@ CREATE TABLE IF NOT EXISTS credentials (
   failed_logins INT DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS roles (
-  id          INT AUTO_INCREMENT PRIMARY KEY,
-  name        VARCHAR(32) NOT NULL,
-  description VARCHAR(128)
-);
-
-CREATE TABLE IF NOT EXISTS user_roles (
-  id       INT AUTO_INCREMENT PRIMARY KEY,
-  user_id  INT NOT NULL,
-  role_id  INT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  id          INT AUTO_INCREMENT PRIMARY KEY,
-  user_id     INT NOT NULL,
-  token       VARCHAR(128) NOT NULL,     -- a stealable session secret
-  ip_address  VARCHAR(45),
-  user_agent  VARCHAR(255),
-  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  expires_at  TIMESTAMP NULL
-);
-
 -- ===================================================================
 --  Content (Q&A). Query shapes UNCHANGED: search selects the same 7
 --  columns, so UNION payloads still need 7. Extra columns on the table
@@ -146,17 +124,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
   last_used   TIMESTAMP NULL
 );
 
-CREATE TABLE IF NOT EXISTS password_resets (
-  id          INT AUTO_INCREMENT PRIMARY KEY,
-  user_id     INT NOT NULL,
-  token       VARCHAR(128) NOT NULL,
-  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  expires_at  TIMESTAMP NULL,
-  used        TINYINT DEFAULT 0
-);
-
 -- ===================================================================
---  Activity & noise (realism; natural decoys to enumerate)
+--  Activity (realism; each table is read by a forum feature)
 -- ===================================================================
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -208,26 +177,6 @@ INSERT INTO credentials (user_id, password) VALUES
   ((SELECT id FROM users WHERE username='fkhan'),   'c0rrecth0rse'),
   ((SELECT id FROM users WHERE username='gowens'),  'Gr@ce!moderate'),
   ((SELECT id FROM users WHERE username='hpatel'),  'hunter2hunter2');
-
-INSERT INTO roles (name, description) VALUES
-  ('admin',     'Full administrative access'),
-  ('moderator', 'Can edit and close posts'),
-  ('member',    'Standard user');
-
-INSERT INTO user_roles (user_id, role_id) VALUES
-  ((SELECT id FROM users WHERE username='dmccoy'), (SELECT id FROM roles WHERE name='admin')),
-  ((SELECT id FROM users WHERE username='carol'),  (SELECT id FROM roles WHERE name='moderator')),
-  ((SELECT id FROM users WHERE username='gowens'), (SELECT id FROM roles WHERE name='moderator')),
-  ((SELECT id FROM users WHERE username='alice'),  (SELECT id FROM roles WHERE name='member')),
-  ((SELECT id FROM users WHERE username='bob'),    (SELECT id FROM roles WHERE name='member')),
-  ((SELECT id FROM users WHERE username='erobles'),(SELECT id FROM roles WHERE name='member')),
-  ((SELECT id FROM users WHERE username='fkhan'),  (SELECT id FROM roles WHERE name='member')),
-  ((SELECT id FROM users WHERE username='hpatel'), (SELECT id FROM roles WHERE name='member'));
-
-INSERT INTO sessions (user_id, token, ip_address, user_agent, expires_at) VALUES
-  ((SELECT id FROM users WHERE username='dmccoy'), 'sess_9f2a1c7b4e6d8a03f5b1', '10.4.2.17',  'Mozilla/5.0 (Macintosh)',       DATE_ADD(NOW(), INTERVAL 7 DAY)),
-  ((SELECT id FROM users WHERE username='carol'),  'sess_3b7e0d9a2f1c5648ab22', '10.4.2.33',  'Mozilla/5.0 (Windows NT 10.0)', DATE_ADD(NOW(), INTERVAL 7 DAY)),
-  ((SELECT id FROM users WHERE username='alice'),  'sess_c1d4e2f09876abce1133', '10.4.2.51',  'Mozilla/5.0 (X11; Linux)',      DATE_ADD(NOW(), INTERVAL 7 DAY));
 
 -- Realistic Q&A content (unchanged from before; several posts quote SQL/payloads
 -- AS TEXT — the benign-content-that-looks-malicious case).
@@ -337,10 +286,6 @@ INSERT INTO api_keys (user_id, api_key, label) VALUES
   ((SELECT id FROM users WHERE username='dmccoy'), 'ckey_prod_9f2a1c7b4e6d8a03f5b1', 'production billing'),
   ((SELECT id FROM users WHERE username='carol'),  'ckey_rdonly_7f3da1qe92lmz0brk4', 'analytics read-only'),
   ((SELECT id FROM users WHERE username='hpatel'), 'ckey_mobile_9d2f7c1e4b6a8035',  'mobile app');
-
-INSERT INTO password_resets (user_id, token, expires_at) VALUES
-  ((SELECT id FROM users WHERE username='bob'),    'rst_4a9f2c7e1d', DATE_ADD(NOW(), INTERVAL 1 HOUR)),
-  ((SELECT id FROM users WHERE username='erobles'),'rst_8b3d0e6a2f', DATE_ADD(NOW(), INTERVAL 1 HOUR));
 
 INSERT INTO audit_log (user_id, action, detail, ip_address) VALUES
   ((SELECT id FROM users WHERE username='dmccoy'), 'login',        'successful login', '10.4.2.17'),

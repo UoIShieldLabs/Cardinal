@@ -181,10 +181,11 @@ docker cp "$(docker ps --format '{{.Names}}' | grep _monitor_)":/captures ./pcap
   `bob`/`bobpw`, `carol`/`carolpw`.
 - **UNION arity.** The question search selects **7** columns
   (`id,title,body,author,tags,score,created_at`) — UNION payloads must match.
-- **Realistic schema.** The DB is a ~16-table Q&A app; passwords live in a separate
-  `credentials` table (`user_id -> password`), so password extraction joins it back
-  to `users`. Other secrets live in `api_keys`, `sessions`, `password_resets` and
-  `settings`. The admin account is `dmccoy`.
+- **Realistic schema.** The DB is a 12-table Q&A app, every table wired to a real
+  feature; passwords live in a separate `credentials` table (`user_id -> password`),
+  so password extraction joins it back to `users`. Other secrets live in `api_keys`
+  and `settings` (the smtp password + the maintenance flag). The admin account is
+  `dmccoy`.
 - **Choke point.** `webapp` and `db` share app-net (direct hop, no routing); the
   edge nodes can reach the app *only* through the proxy.
 

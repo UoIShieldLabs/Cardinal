@@ -1,16 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Tags — Cardinal Q&amp;A{% endblock %}
 {% block body %}
-<h1>Tags</h1>
-<p class="muted" style="margin:0 0 16px">A tag is a keyword that categorizes a question.</p>
+<div class="row-head"><h1 style="margin:0">Tags</h1></div>
+<p class="muted" style="margin:0 0 12px">A tag is a keyword that categorizes a question.</p>
+
+<form class="search" method="get" action="/tags" style="margin:0 0 14px">
+  <input name="q" value="{{ enc(q, 'attr') }}" placeholder="Filter tags by name…">
+</form>
+{% if q %}<p class="muted" style="font-size:12px;margin:0 0 10px">Filter “{{ enc(q, 'html') }}”</p>{% endif %}
+
 <div class="grid3">
-  {% for name, n in tags %}
+  {% for t in tags %}
   <div class="card" style="margin:0">
-    <a class="tag" href="/tags/{{ enc(name, 'uri') }}">{{ enc(name, 'html') }}</a>
-    <div class="muted" style="font-size:12px;margin-top:8px">{{ n }} question{{ '' if n == 1 else 's' }}</div>
+    <a class="tag" href="/tags/{{ enc(t.name, 'uri') }}?id={{ t.id }}">{{ enc(t.name, 'html') }}</a>
+    {% if t.description %}<div class="muted" style="font-size:12px;margin-top:8px">{{ enc(t.description, 'html') }}</div>{% endif %}
+    <div class="muted" style="font-size:12px;margin-top:8px">{{ t.n }} question{{ '' if t.n == 1 else 's' }}</div>
   </div>
   {% else %}
-  <div class="empty">No tags yet.</div>
+  <div class="empty">No tags{% if q %} matching “{{ enc(q, 'html') }}”{% endif %}.</div>
   {% endfor %}
 </div>
 {% endblock %}
