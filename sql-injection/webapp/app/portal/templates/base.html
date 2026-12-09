@@ -24,7 +24,7 @@
 {%- endmacro %}
 <body>
 <header class="topbar">
-  <div class="brand">Cardinal <b>Q&amp;A</b></div>
+  <div class="brand">{{ enc(site_name or 'Cardinal', 'html') }} <b>Q&amp;A</b></div>
   <form class="search" method="get" action="/search">
     <input name="q" value="{{ enc(request.args.get('q',''), 'attr') }}" placeholder="Search questions…"
            {% if sanitize_on %}pattern="[A-Za-z0-9 ]*" maxlength="40"{% endif %}>
@@ -44,14 +44,17 @@
 
 <div class="wrap">
   <nav class="side">
-    <a href="/search" class="{{ 'active' if active_nav=='directory' }}">Questions</a>
-    <a href="/tags"   class="{{ 'active' if active_nav=='tags' }}">Tags</a>
-    <a href="/users"  class="{{ 'active' if active_nav=='users' }}">Users</a>
+    <a href="/search"   class="{{ 'active' if active_nav=='directory' }}">Questions</a>
+    <a href="/tags"     class="{{ 'active' if active_nav=='tags' }}">Tags</a>
+    <a href="/users"    class="{{ 'active' if active_nav=='users' }}">Users</a>
+    <a href="/activity" class="{{ 'active' if active_nav=='activity' }}">Activity</a>
     {% if current_user %}
     <div class="lbl">Account</div>
-    <a href="/feed"     class="{{ 'active' if active_nav=='feed' }}">My Feed</a>
-    <a href="/profile"  class="{{ 'active' if active_nav=='profile' }}">My Profile</a>
-    <a href="/settings" class="{{ 'active' if active_nav=='settings' }}">Settings</a>
+    <a href="/feed"          class="{{ 'active' if active_nav=='feed' }}">My Feed</a>
+    <a href="/notifications" class="{{ 'active' if active_nav=='notifications' }}">Notifications</a>
+    <a href="/profile"       class="{{ 'active' if active_nav=='profile' }}">My Profile</a>
+    <a href="/keys"          class="{{ 'active' if active_nav=='keys' }}">API Keys</a>
+    <a href="/settings"      class="{{ 'active' if active_nav=='settings' }}">Settings</a>
     {% endif %}
   </nav>
 

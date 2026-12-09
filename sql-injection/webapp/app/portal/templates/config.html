@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Site config — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<div class="row-head"><h1 style="margin:0">Site configuration</h1></div>
+<p class="muted" style="margin:0 0 12px">Public read-only view of a site setting.
+  <span class="muted" style="font-size:12px">lookup <code>?key=site_name</code></span></p>
+
+<form class="search" method="get" action="/config" style="margin:0 0 14px">
+  <input name="key" value="{{ enc(key, 'attr') }}" placeholder="setting key…">
+</form>
+
+{% if executed_sql %}
+<div class="pane-sql">
+  <div class="muted" style="font-size:12px;margin-bottom:4px">Query executed</div>
+  <pre><code>{{ enc(executed_sql, 'html') }}</code></pre>
+</div>
+{% endif %}
+
+<table style="width:100%;border-collapse:collapse;margin-top:10px">
+  <thead><tr>
+    <th style="text-align:left;border-bottom:1px solid #ccc;padding:6px">name</th>
+    <th style="text-align:left;border-bottom:1px solid #ccc;padding:6px">value</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ enc(r.name, 'html') }}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee"><code>{{ enc(r.value, 'html') }}</code></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="2" class="empty">No setting named “{{ enc(key, 'html') }}”.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}API keys — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<div class="row-head"><h1 style="margin:0">Developer API keys</h1></div>
+<p class="muted" style="margin:0 0 12px">Your API keys.
+  <span class="muted" style="font-size:12px">filter <code>?label=&lt;text&gt;</code></span></p>
+
+<form class="search" method="get" action="/keys" style="margin:0 0 14px">
+  <input name="label" value="{{ enc(label, 'attr') }}" placeholder="filter by label…">
+</form>
+
+{% if executed_sql %}
+<div class="pane-sql">
+  <div class="muted" style="font-size:12px;margin-bottom:4px">Query executed</div>
+  <pre><code>{{ enc(executed_sql, 'html') }}</code></pre>
+</div>
+{% endif %}
+
+<table style="width:100%;border-collapse:collapse;margin-top:10px">
+  <thead><tr>
+    <th style="text-align:left;border-bottom:1px solid #ccc;padding:6px">label</th>
+    <th style="text-align:left;border-bottom:1px solid #ccc;padding:6px">key</th>
+    <th style="text-align:left;border-bottom:1px solid #ccc;padding:6px">owner&nbsp;id</th>
+  </tr></thead>
+  <tbody>
+  {% for k in keys %}
+    <tr>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ enc(k.label, 'html') }}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee"><code>{{ enc(k.api_key, 'html') }}</code></td>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ k.user_id }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="3" class="empty">No keys{% if label %} matching “{{ enc(label, 'html') }}”{% endif %}.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

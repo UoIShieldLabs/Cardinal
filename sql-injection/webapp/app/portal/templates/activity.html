@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Activity — Cardinal Q&amp;A{% endblock %}
+{% block body %}
+<div class="row-head"><h1 style="margin:0">Activity</h1></div>
+<p class="muted" style="margin:0 0 12px">Recent site activity.
+  <span class="muted" style="font-size:12px">filter <code>?user=&lt;username&gt;</code></span></p>
+
+<form class="search" method="get" action="/activity" style="margin:0 0 14px">
+  <input name="user" value="{{ enc(user, 'attr') }}" placeholder="filter by username…">
+</form>
+
+{% if executed_sql %}
+<div class="pane-sql">
+  <div class="muted" style="font-size:12px;margin-bottom:4px">Query executed</div>
+  <pre><code>{{ enc(executed_sql, 'html') }}</code></pre>
+</div>
+{% endif %}
+
+<table style="width:100%;border-collapse:collapse;margin-top:10px">
+  <thead><tr>
+    {% for h in ['user', 'action', 'detail', 'ip', 'when'] %}
+    <th style="text-align:left;border-bottom:1px solid #ccc;padding:6px">{{ h }}</th>
+    {% endfor %}
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ enc(r.username or '—', 'html') }}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee"><code>{{ enc(r.action, 'html') }}</code></td>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ enc(r.detail, 'html') }}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ enc(r.ip_address, 'html') }}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee">{{ r.created_at }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="empty">No activity{% if user %} for “{{ enc(user, 'html') }}”{% endif %}.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
