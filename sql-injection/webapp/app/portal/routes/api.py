@@ -21,7 +21,9 @@ from urllib.parse import unquote
 from flask import Blueprint, g, jsonify, request
 
 from ..config import Config, TOGGLES, resolve, DECODE_EXTRA
-from ..db import get_conn, SEARCH_IMPLS, LOGIN_IMPLS
+from ..db import (get_conn, SEARCH_IMPLS, LOGIN_IMPLS, list_questions,
+                  update_profile, get_profile_self, insert_answer,
+                  get_question, list_answers)
 from ..rasp import RaspBlocked
 from .. import session as sess
 
@@ -138,12 +140,7 @@ def directory():
         if term:
             rows, executed_sql = fn(conn, term, rasp_mode)
         else:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT id, title, body, author, tags, score, created_at "
-                    "FROM questions ORDER BY score DESC LIMIT 100"
-                )
-                rows = cur.fetchall()
+            rows, executed_sql = list_questions(conn)
     except RaspBlocked as blocked:
         return jsonify(error="blocked by RASP: input added query structure",
                        rasp=blocked.verdict), 403
@@ -173,20 +170,10 @@ def profile():
         if request.method in ("PUT", "POST"):
             data = _body()
             # Stored verbatim; no sanitisation at write time (by design).
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE users SET display_name=%s, bio=%s, status=%s, homepage=%s "
-                    "WHERE id=%s",
-                    (data.get("display_name", ""), data.get("bio", ""),
-                     data.get("status", ""), data.get("homepage", ""), uid),
-                )
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, username, display_name, title, department, bio, status, homepage "
-                "FROM users WHERE id=%s",
-                (uid,),
-            )
-            row = cur.fetchone()
+            update_profile(conn, uid, data.get("display_name", ""),
+                           data.get("bio", ""), data.get("status", ""),
+                           data.get("homepage", ""))
+        row, _ = get_profile_self(conn, uid)
     finally:
         conn.close()
     return jsonify(profile=row)
@@ -202,24 +189,9 @@ def record(record_id):
             user = _current_user()
             author = user["username"] if user else "anonymous"
             data = _body()
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO answers (question_id, author, body) VALUES (%s, %s, %s)",
-                    (record_id, author, data.get("body", "")),
-                )
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, title, body, author, tags, score, created_at "
-                "FROM questions WHERE id=%s",
-                (record_id,),
-            )
-            rec = cur.fetchone()
-            cur.execute(
-                "SELECT id, author, body, score, accepted, created_at FROM answers "
-                "WHERE question_id=%s ORDER BY accepted DESC, score DESC, created_at",
-                (record_id,),
-            )
-            comment_rows = cur.fetchall()
+            insert_answer(conn, record_id, author, data.get("body", ""))
+        rec, _ = get_question(conn, record_id)
+        comment_rows, _ = list_answers(conn, record_id)
     finally:
         conn.close()
 
