@@ -237,3 +237,11 @@ is the measurement.
 - The manifest lives at `/shared/schema.json`; the app reads it once at boot, so
   the control service SIGHUPs the forum after a rebuild. Secrets (the answer key)
   are recorded in the manifest under `secrets` for grading.
+- **Submission checker (grading + timing):** on the host, `./randomizer/checker.py`
+  (port `:9000`). Attackers submit a recovered secret at `http://<lab-host>:9000/`;
+  it verifies against the manifest answer key, returns only correct/incorrect, and
+  logs each attempt to `/shared/submissions.jsonl` with the target's
+  easy/medium/hard tag, the time-to-crack (from the first forum request after the
+  instance was created), and whether the secret appeared in a response (in-band vs
+  blind). It does no SQL, so it is not itself injectable. `GET /scoreboard` returns
+  the log as JSON.
