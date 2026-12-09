@@ -224,3 +224,16 @@ is the measurement.
 - `questions` search selects **7** columns (`id,title,body,author,tags,score,created_at`)
   — UNION payloads must supply 7.
 - SQL-comment style in the browser: `-- -` (dash space dash); don't use `#` in the URL bar.
+
+### Randomizer (per-instance names/data/secrets)
+- **Reshuffle on the host:** `./randomizer/randomize.sh` (random seed) or
+  `./randomizer/randomize.sh --seed 4172` to reproduce an instance. It regenerates
+  the manifest, rebuilds the live DB in place (no container churn), and reloads the
+  forum. A fresh `kathara lstart` returns to the baseline names.
+- **Instructor button (remote):** on the host, `CARDINAL_CONTROL_TOKEN=<secret>
+  ./randomizer/start-control.sh`, then browse from any machine to
+  `http://<lab-host>:9443/`, enter the token, click **Randomize** (optional seed).
+  Token-guarded, on its own port — off the forum's attack surface.
+- The manifest lives at `/shared/schema.json`; the app reads it once at boot, so
+  the control service SIGHUPs the forum after a rebuild. Secrets (the answer key)
+  are recorded in the manifest under `secrets` for grading.
