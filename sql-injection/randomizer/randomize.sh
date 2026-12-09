@@ -59,5 +59,19 @@ docker exec "$WEB" sh -c '
   done | sort -n | head -1)
   [ -n "$master" ] && kill -HUP "$master"'
 
+# M5 safety net: confirm every documented attack still lands on the new instance.
+# Non-fatal (the instance stays up), but a failure is flagged loudly. Its report
+# goes to stderr so stdout stays just the seed for callers (e.g. the control UI).
+# Skip with CARDINAL_SKIP_VERIFY=1.
+if [ "${CARDINAL_SKIP_VERIFY:-}" != "1" ]; then
+    say "verifying attacks still land (safety net)"
+    sleep 2
+    if python3 "$SCRIPT_DIR/safety_net.py" 1>&2; then
+        say "safety net: all attacks confirmed on the new instance"
+    else
+        say "WARNING: safety net reported broken attacks on this instance (see above)"
+    fi
+fi
+
 say "done. seed=$SEED  (reproduce with: ./randomize.sh --seed $SEED)"
 echo "$SEED"
