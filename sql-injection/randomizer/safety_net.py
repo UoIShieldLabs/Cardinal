@@ -27,9 +27,10 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MANIFEST = os.environ.get("CARDINAL_MANIFEST") or next(
-    (p for p in [os.path.join(HERE, "..", "shared", "schema.json"), "/shared/schema.json"]
-     if os.path.exists(p)), "/shared/schema.json")
+_REPO_SHARED = os.path.join(HERE, "..", "shared")
+MANIFEST = os.environ.get("CARDINAL_MANIFEST") or (
+    os.path.normpath(os.path.join(_REPO_SHARED, "schema.json"))
+    if os.path.isdir(_REPO_SHARED) else "/shared/schema.json")
 BASE = os.environ.get("CARDINAL_BASE_URL", "http://localhost:8081").rstrip("/")
 
 

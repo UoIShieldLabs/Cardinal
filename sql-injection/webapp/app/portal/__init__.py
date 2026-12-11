@@ -88,6 +88,17 @@ def create_app():
         else:
             g.sanitize_on = request.cookies.get("sanitize") == "on"
 
+        # Actor handle for logs-first evaluation: ?who=<handle> sets it (persisted
+        # in a cookie), so every subsequent forum request is attributed to that
+        # attacker in the trace. The submission checker joins a submission to this
+        # handle's recorded step-by-step trail.
+        who = request.args.get("who")
+        if who is not None:
+            g.actor = who.strip()[:64]
+            g.actor_set = g.actor
+        else:
+            g.actor = request.cookies.get("actor")
+
     @app.context_processor
     def inject_helpers():
         return {
@@ -105,6 +116,8 @@ def create_app():
         if g.get("sanitize_set") is not None:
             resp.set_cookie("sanitize", "on" if g.sanitize_on else "off",
                             samesite="Lax")
+        if g.get("actor_set") is not None:
+            resp.set_cookie("actor", g.actor_set, samesite="Lax")
         return resp
 
     # Inspector: write one request→SQL→output flow record per request.

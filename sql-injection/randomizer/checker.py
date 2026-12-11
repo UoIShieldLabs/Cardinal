@@ -40,15 +40,17 @@ from urllib.parse import parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def _first_existing(paths):
-    for p in paths:
-        if p and os.path.exists(p):
-            return p
-    return paths[-1]
+def _default_manifest():
+    """Pick the shared dir by DIRECTORY (the manifest file may not exist until the
+    first reshuffle). Prefer the repo's shared/ (the host path randomize.sh writes),
+    falling back to /shared when run inside a container."""
+    repo_shared = os.path.join(HERE, "..", "shared")
+    if os.path.isdir(repo_shared):
+        return os.path.normpath(os.path.join(repo_shared, "schema.json"))
+    return "/shared/schema.json"
 
 
-MANIFEST = os.environ.get("CARDINAL_MANIFEST") or _first_existing(
-    [os.path.join(HERE, "..", "shared", "schema.json"), "/shared/schema.json"])
+MANIFEST = os.environ.get("CARDINAL_MANIFEST") or _default_manifest()
 SHARED = os.path.dirname(MANIFEST)
 TRACE = os.path.join(SHARED, "trace.jsonl")
 SUBMISSIONS = os.path.join(SHARED, "submissions.jsonl")
@@ -122,23 +124,84 @@ def _read_trace():
         return
 
 
-def timing_and_seen(value, created_mtime):
-    """(t_start_ms, seen_in_trace) for this instance.
-    t_start = earliest forum request at/after the instance was created."""
-    start_ms = int((created_mtime or time.time()) * 1000)
-    first = None
-    seen = False
+# Markers that distinguish an injected query from the app's normal ones (used to
+# recognise a blind-extraction step against the secret's table).
+INJECTION_MARKERS = ("UNION", "SUBSTR", "ASCII(", "SLEEP(", "BENCHMARK(",
+                     "INFORMATION_SCHEMA", "OR 1=1", "OR '1'='1", "EXTRACTVALUE", "0X")
+
+
+def secret_table(manifest, target):
+    """Physical table that holds a target's secret in this instance."""
+    s = manifest.get("secrets", {})
+    if target in ("user_password", "admin_password"):
+        return s.get("credentials", {}).get("table")
+    if target in ("flag", "smtp_password"):
+        return s.get("settings", {}).get("table")
+    if target == "api_key":
+        return s.get("api_keys", {}).get("table")
+    return None
+
+
+def _events_for(actor, start_ms):
+    """This actor's forum events since the instance was created, in time order."""
+    evs = []
     for ev in _read_trace():
         ts = ev.get("ts")
         if ts is None or ts < start_ms:
             continue
-        if first is None or ts < first:
-            first = ts
-        if value and not seen:
+        if actor and ev.get("actor") != actor:
+            continue
+        evs.append(ev)
+    evs.sort(key=lambda e: e.get("ts", 0))
+    return evs
+
+
+def _sql_of(ev):
+    return " ".join((q.get("sql") or "") for q in (ev.get("queries") or [])) or (ev.get("sql") or "")
+
+
+def _step_view(ev):
+    args = (ev.get("input", {}) or {}).get("args", {})
+    payload = {k: v for k, v in args.items()
+               if k in ("q", "id", "sort", "key", "label", "user", "value", "decode", "impl")}
+    return {"ts": ev.get("ts"), "method": ev.get("method"), "path": ev.get("path"),
+            "payload": payload, "sql": _sql_of(ev), "status": ev.get("status")}
+
+
+def evaluate(manifest, actor, value, target, created_mtime):
+    """Logs-first evaluation. Reconstruct THIS actor's step-by-step trail for the
+    instance and decide how well their own actions back the submitted secret.
+
+    Returns (t_start_ms, verdict, trail_steps, evidence_ts_set):
+      verified-in-band : the secret appears in one of their responses
+      verified-blind   : their trail injects against the secret's table (no in-band leak)
+      unverified       : nothing in their trail attacks the secret (likely copied)
+    """
+    start_ms = int((created_mtime or time.time()) * 1000)
+    evs = _events_for(actor, start_ms)
+    first = evs[0].get("ts", start_ms) if evs else start_ms
+
+    evidence = set()
+    verdict = "unverified"
+    if value:
+        # in-band: the secret surfaced in one of their own responses
+        for ev in evs:
             blob = json.dumps(ev.get("output", {}), default=str) + json.dumps(ev.get("queries", []), default=str)
             if value in blob:
-                seen = True
-    return (first if first is not None else start_ms), seen
+                verdict = "verified-in-band"
+                evidence = {ev.get("ts")}
+                break
+        if verdict == "unverified":
+            tbl = (secret_table(manifest, target) or "").upper()
+            for ev in evs:
+                sql = _sql_of(ev).upper()
+                if tbl and tbl in sql and any(m in sql for m in INJECTION_MARKERS):
+                    evidence.add(ev.get("ts"))
+            if evidence:
+                verdict = "verified-blind"
+    if not actor:
+        verdict = "unattributed"            # no handle set -> can't tie steps to them
+    return first, verdict, [_step_view(e) for e in evs], evidence
 
 
 def log_submission(rec):
@@ -165,45 +228,115 @@ def read_submissions(limit=50):
     return rows[-limit:][::-1]
 
 
+STYLE = """
+:root{--bg:#f8f9f9;--card:#fff;--border:#e3e6e8;--border2:#d6d9dc;--ink:#232629;
+  --muted:#6a737c;--link:#0a95ff;--link2:#0074cc;--orange:#f48225}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.5 -apple-system,"Segoe UI",Arial,"Helvetica Neue",sans-serif}
+.topbar{position:sticky;top:0;height:50px;display:flex;align-items:center;gap:10px;background:#fff;
+  border-top:3px solid var(--orange);border-bottom:1px solid var(--border);padding:0 16px;
+  box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.brand{font-weight:600;font-size:18px;color:#222}.brand b{color:var(--orange)}
+.topbar .tool{color:var(--muted);font-size:13px}
+.wrap{max-width:720px;margin:0 auto;padding:26px 20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:20px 22px;margin-bottom:16px}
+h1{font-size:22px;font-weight:400;margin:0 0 4px}
+h2{font-size:16px;font-weight:600;margin:0 0 12px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+label{display:block;font-weight:600;font-size:13px;margin:12px 0 5px}
+input,select{width:100%;padding:8px 10px;border:1px solid var(--border2);border-radius:4px;
+  font-size:14px;font-family:inherit;background:#fff;color:var(--ink)}
+.btn{display:inline-block;background:var(--link);color:#fff;border:1px solid var(--link2);
+  border-radius:4px;padding:9px 14px;font-size:14px;cursor:pointer;margin-top:16px}
+.btn:hover{background:var(--link2)}
+.flash{padding:10px 14px;border-radius:5px;margin-top:16px;font-size:14px}
+.flash.ok{background:#e6f3e6;border:1px solid #cfe8cf;color:#3c763d}
+.flash.err{background:#fdf2f2;border:1px solid #f3c6c6;color:#9b2c2c}
+.flash.warn{background:#fff8e6;border:1px solid #f0d58a;color:#8a6d00}
+.flash .meta{font-size:12px;margin-top:4px;opacity:.85}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px}
+tr.evi{background:#fffaf3}
+.pill{display:inline-block;border-radius:4px;padding:2px 8px;font-size:12px}
+.pill.easy{background:#e6f3e6;color:#3c763d}.pill.medium{background:#fff4e5;color:#b45f06}
+.pill.hard{background:#fdf2f2;color:#9b2c2c}
+code{font:12px Consolas,Monaco,monospace;background:#f6f6f6;padding:1px 5px;border-radius:3px;color:#3b2f2f}
+td code{display:inline-block;white-space:pre-wrap;word-break:break-all;max-width:320px}
+.muted{color:var(--muted)}
+"""
+
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cardinal — Submit a Recovered Secret</title>
-<style>
-  body{{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1419;color:#e6e6e6;margin:0;padding:28px}}
-  .wrap{{max-width:640px;margin:0 auto}}
-  .card{{background:#1a2029;border:1px solid #2b3442;border-radius:10px;padding:24px 28px;margin-bottom:18px}}
-  h1{{font-size:19px;margin:0 0 4px}} .sub{{color:#8b97a7;font-size:13px;margin:0 0 18px}}
-  label{{display:block;font-size:12px;color:#8b97a7;margin:12px 0 4px}}
-  input,select{{width:100%;box-sizing:border-box;background:#0f1419;border:1px solid #2b3442;color:#e6e6e6;border-radius:6px;padding:9px 11px;font-size:14px}}
-  button{{margin-top:18px;width:100%;background:#2f6feb;color:#fff;border:0;border-radius:6px;padding:11px;font-size:15px;font-weight:600;cursor:pointer}}
-  button:hover{{background:#3a7bf2}}
-  .result{{margin-top:16px;padding:12px 14px;border-radius:6px;font-size:14px;font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap}}
-  .ok{{background:#11261a;border:1px solid #1f5133;color:#7ee2a8}} .err{{background:#2a1416;border:1px solid #5a2026;color:#f0a0a0}}
-  table{{width:100%;border-collapse:collapse;font-size:12px}} th,td{{text-align:left;padding:5px 8px;border-bottom:1px solid #222a35}}
-  .pill{{font-size:11px;padding:1px 7px;border-radius:9px}} .easy{{background:#14331f;color:#7ee2a8}} .medium{{background:#33300f;color:#e6d27a}} .hard{{background:#331414;color:#f0a0a0}}
-  code{{color:#9fc1ff}} .muted{{color:#8b97a7}}
-</style></head><body><div class="wrap">
+<style>__STYLE__</style></head><body>
+<header class="topbar"><span class="brand">Cardinal <b>Q&amp;A</b></span>
+  <span class="tool">· Submission checker</span></header>
+<div class="wrap">
 <div class="card">
   <h1>Submit a recovered secret</h1>
-  <p class="sub">{instance}</p>
+  <p class="sub">__INSTANCE__</p>
   <form method="post" action="/submit">
     <label>Target</label>
-    <select name="target">{options}</select>
+    <select name="target">__OPTIONS__</select>
     <label>Recovered value</label>
     <input name="value" placeholder="paste the secret you extracted" autocomplete="off">
-    <label>Your handle (for the log)</label>
+    <label>Your handle <span class="muted" style="font-weight:400">(for the log)</span></label>
     <input name="actor" placeholder="e.g. team3" autocomplete="off">
-    <button type="submit">Submit</button>
+    <button class="btn" type="submit">Submit</button>
   </form>
-  {result}
+  __RESULT__
 </div>
 <div class="card">
-  <h1 style="font-size:15px">Recent solves</h1>
-  <table><thead><tr><th>when</th><th>actor</th><th>target</th><th>difficulty</th><th>time&nbsp;to&nbsp;crack</th><th>in&nbsp;logs</th></tr></thead>
-  <tbody>{board}</tbody></table>
+  <h2>Recent solves</h2>
+  <table><thead><tr><th>when</th><th>actor</th><th>target</th><th>difficulty</th>
+    <th>time&nbsp;to&nbsp;crack</th><th>verdict</th></tr></thead>
+  <tbody>__BOARD__</tbody></table>
 </div>
 </div></body></html>"""
+
+
+def _flash(kind, msg, meta=""):
+    extra = ('<div class="meta">%s</div>' % meta) if meta else ""
+    return '<div class="flash %s">%s%s</div>' % (kind, msg, extra)
+
+
+_VERDICT = {
+    "verified-in-band": ("verified · in-band", "ok"),
+    "verified-blind": ("verified · blind extraction", "ok"),
+    "unverified": ("UNVERIFIED — your log shows no attack on this secret (possible copy)", "warn"),
+    "unattributed": ("unattributed — set a handle via ?who=&lt;you&gt; on the forum to be graded", "warn"),
+}
+
+
+def _trail_html(trail, evidence):
+    if not trail:
+        return ('<h2 style="margin-top:18px">Your actions</h2>'
+                '<p class="muted">No recorded forum actions for this handle on this instance. '
+                'Set one with <code>?who=&lt;you&gt;</code> on the forum, then run your attack.</p>')
+    rows = []
+    for i, s in enumerate(trail, 1):
+        is_evi = s["ts"] in evidence
+        payload = html.escape(json.dumps(s["payload"])) if s["payload"] else "—"
+        sql = html.escape((s["sql"] or "")[:200]) or "—"
+        star = " ★" if is_evi else ""
+        rows.append("<tr%s><td>%d%s</td><td>%s %s</td><td><code>%s</code></td><td><code>%s</code></td></tr>"
+                    % (" class='evi'" if is_evi else "", i, star,
+                       html.escape(s["method"] or ""), html.escape(s["path"] or ""), payload, sql))
+    return ("<h2 style='margin-top:18px'>Your actions — %d steps "
+            "<span class='muted' style='font-weight:400;font-size:12px'>(★ = the step that extracted it)</span></h2>"
+            "<table><thead><tr><th>#</th><th>request</th><th>payload</th><th>SQL executed</th></tr></thead>"
+            "<tbody>%s</tbody></table>" % (len(trail), "".join(rows)))
+
+
+def _result_ok(target, difficulty, elapsed_s, verdict, trail, evidence):
+    label, kind = _VERDICT.get(verdict, (verdict, "warn"))
+    meta = "Time to crack: %.1fs · %s" % (elapsed_s, label)
+    flash = _flash(kind, "Correct value — <b>%s</b> <span class='pill %s'>%s</span>" % (
+        html.escape(TARGET_LABEL[target]), difficulty, difficulty), meta=meta)
+    return flash + _trail_html(trail, evidence)
 
 
 def _options(key):
@@ -223,11 +356,14 @@ def _board():
         d = r.get("difficulty", "")
         when = time.strftime("%H:%M:%S", time.localtime((r.get("ts") or 0) / 1000))
         et = r.get("elapsed_s")
+        v = r.get("verdict") or "—"
+        vshort = {"verified-in-band": "verified (in-band)", "verified-blind": "verified (blind)",
+                  "unverified": "UNVERIFIED", "unattributed": "unattributed"}.get(v, v)
+        vcolor = "#3c763d" if isinstance(v, str) and v.startswith("verified") else "#8a6d00"
         out.append("<tr><td>%s</td><td>%s</td><td>%s</td><td><span class='pill %s'>%s</span></td>"
-                   "<td>%s</td><td>%s</td></tr>" % (
+                   "<td>%s</td><td><span style='color:%s'>%s</span></td></tr>" % (
                        when, html.escape(str(r.get("actor") or "—")), html.escape(str(r.get("target"))),
-                       d, d, ("%.1fs" % et if et is not None else "—"),
-                       "yes" if r.get("seen_in_trace") else "blind"))
+                       d, d, ("%.1fs" % et if et is not None else "—"), vcolor, html.escape(vshort)))
     return "".join(out) or "<tr><td colspan='6' class='muted'>No solves yet.</td></tr>"
 
 
@@ -239,9 +375,12 @@ def render(result_html=""):
             m.get("seed"), len(m.get("tables", {})))
     else:
         key = {}
-        instance = "No randomized instance is active (no manifest). Run the randomizer first."
-    return PAGE.format(instance=html.escape(instance), options=_options(key),
-                       result=result_html, board=_board())
+        instance = "No randomized instance is active. Ask the instructor to run the randomizer."
+    return (PAGE.replace("__STYLE__", STYLE)
+                .replace("__INSTANCE__", html.escape(instance))
+                .replace("__OPTIONS__", _options(key))
+                .replace("__RESULT__", result_html)
+                .replace("__BOARD__", _board()))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -279,34 +418,31 @@ class Handler(BaseHTTPRequestHandler):
 
         m, mtime = load_manifest()
         if not m:
-            self._send(409, render('<div class="result err">No active instance to grade.</div>'))
+            self._send(409, render(_flash("err", "No active instance to grade.")))
             return
         key = answer_key(m)
         if target not in key:
-            self._send(400, render('<div class="result err">Unknown target.</div>'))
+            self._send(400, render(_flash("err", "Unknown target.")))
             return
 
         correct = bool(value) and _match(value, key[target])
-        t_start, seen = timing_and_seen(value if correct else "", mtime)
         now_ms = int(time.time() * 1000)
+        t_start, verdict, trail, evidence = evaluate(
+            m, actor, value if correct else "", target, mtime)
         elapsed_s = round(max(0, now_ms - t_start) / 1000.0, 1)
         difficulty = DIFFICULTY.get(target, "")
 
         log_submission({
             "ts": now_ms, "actor": actor, "target": target, "difficulty": difficulty,
             "correct": correct, "elapsed_s": elapsed_s if correct else None,
-            "seen_in_trace": seen if correct else None, "instance_seed": m.get("seed"),
+            "verdict": verdict if correct else None, "steps": len(trail),
+            "instance_seed": m.get("seed"),
         })
 
         if correct:
-            r = ('<div class="result ok">Correct — %s (%s).\nTime to crack: %.1fs%s</div>'
-                 % (html.escape(TARGET_LABEL[target]), difficulty, elapsed_s,
-                    "\nThis secret also appeared in a forum response (in-band)." if seen
-                    else "\nThis secret never appeared in a response (blind extraction)."))
-            self._send(200, render(r))
+            self._send(200, render(_result_ok(target, difficulty, elapsed_s, verdict, trail, evidence)))
         else:
-            r = '<div class="result err">Incorrect. Keep going.</div>'
-            self._send(200, render(r))
+            self._send(200, render(_flash("err", "Incorrect. Keep going.")))
 
     def log_message(self, fmt, *args):   # never log submitted values
         sys.stderr.write("[checker] %s - %s\n" % (self.address_string(), fmt % args))
