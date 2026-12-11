@@ -1,25 +1,38 @@
 #!/usr/bin/env python3
-"""Cardinal control plane (P2) — student entry, identity, sessions.
+"""Cardinal control plane (P2+P3+P4) — entry, identity, lab spawn, and the router.
 
-The user-facing front of the platform. For now it does identity only: a student
-picks who they are from the predetermined roster, which mints a session with a
-VISIBLE session id bound to that student (a student may hold several sessions).
-Spawning their lab (P4), routing into it (P3) and grading (P5) layer on next.
+The single user-facing surface. Console routes live under /_platform/*; everything
+else is reverse-proxied into the signed-in student's lab, with trusted identity
+headers (X-Cardinal-Student / X-Cardinal-Session) injected on every request. The
+lab is reachable only through this proxy, so a student cannot forge who they are --
+that is what makes the logs-first attribution trustworthy. Picking an identity mints
+a session; starting spawns (or reuses) that student's private randomized lab.
 
-Stdlib only, so the control container needs no pip deps. Not an attack target.
+Stdlib only.
 """
 import html
 import http.cookies
 import os
 import sys
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import store
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # platform/
+import orchestrator  # noqa: E402
+import store  # noqa: E402
 
 PORT = int(os.environ.get("CARDINAL_CONTROL_APP_PORT", "8008"))
 BIND = os.environ.get("CARDINAL_CONTROL_APP_BIND", "0.0.0.0")
 COOKIE = "cardinal_sid"
+PLAT = "/_platform"
+
+# Relay proxied responses faithfully, including the forum's own 3xx redirects.
+_OPENER = urllib.request.build_opener(type("_NR", (urllib.request.HTTPRedirectHandler,),
+                                           {"redirect_request": lambda *a, **k: None})())
+_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+        "te", "trailers", "transfer-encoding", "upgrade"}
 
 STYLE = """
 :root{--bg:#f8f9f9;--card:#fff;--border:#e3e6e8;--border2:#d6d9dc;--ink:#232629;
@@ -46,8 +59,8 @@ h2{font-size:15px;font-weight:600;margin:0 0 12px}
 .sid{font:16px Consolas,Monaco,monospace;background:#fff4e5;color:#b45f06;border:1px solid #f0d58a;
   border-radius:5px;padding:4px 10px;display:inline-block}
 .btn{display:inline-block;background:var(--link);color:#fff;border:1px solid var(--link2);
-  border-radius:4px;padding:8px 13px;font-size:14px;cursor:pointer;text-decoration:none}
-.btn:hover{background:var(--link2)}
+  border-radius:4px;padding:9px 14px;font-size:14px;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--link2)} .btn.lg{font-size:15px;padding:11px 18px}
 .btn.ghost{background:#e1ecf4;color:#39739d;border-color:#7aa7c7}
 a{color:var(--link2);text-decoration:none} .muted{color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
@@ -60,7 +73,7 @@ code{font:12px Consolas,Monaco,monospace;background:#f6f6f6;padding:1px 5px;bord
 def _page(title, body, right=""):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<title>%s — Cardinal</title><style>%s</style></head><body>"
+            "<title>%s — Cardinal Labs</title><style>%s</style></head><body>"
             "<header class=topbar><span class=brand>Cardinal <b>Labs</b></span>"
             "<span class=tool>· lab platform</span><span class=right>%s</span></header>"
             "<div class=wrap>%s</div></body></html>" % (html.escape(title), STYLE, right, body))
@@ -75,60 +88,65 @@ def select_page():
     cards = []
     for s in store.list_students():
         cards.append(
-            "<form method=post action=/join style=margin:0>"
+            "<form method=post action=%s/join style=margin:0>"
             "<input type=hidden name=student value='%s'>"
             "<button class=person type=submit>"
             "<span class=avatar>%s</span><span>%s<br><span class='muted' style=font-size:12px>%s</span></span>"
-            "</button></form>" % (html.escape(s["id"]), html.escape(_initials(s["display_name"])),
+            "</button></form>" % (PLAT, html.escape(s["id"]), html.escape(_initials(s["display_name"])),
                                   html.escape(s["display_name"]), html.escape(s["id"])))
     body = ("<div class=card><h1>Choose your identity</h1>"
-            "<p class=sub>Pick your student profile to start. This creates a session bound to you; "
+            "<p class=sub>Pick your student profile to start. This mints a session bound to you; "
             "you can open more than one. (Credentialed sign-in comes later.)</p>"
             "<div class=people>%s</div></div>" % "".join(cards))
     return _page("Choose identity", body)
 
 
-def me_page(sess):
+def me_page(sess, note=""):
+    lab = store.get_lab_for_student(sess["student_id"])
     others = store.sessions_for_student(sess["student_id"])
+    if lab:
+        labhtml = ("<p class=sub>Your private lab is running (seed <code>%s</code>).</p>"
+                   "<p><a class='btn lg' href=/>Open your lab &rarr;</a></p>" % html.escape(str(lab["seed"])))
+    else:
+        labhtml = ("<p class=sub>You don't have a lab yet. Spawning builds your own randomized "
+                   "instance (takes up to a minute).</p>"
+                   "<form method=post action=%s/lab/start><button class='btn lg' type=submit>"
+                   "Spawn my lab</button></form>" % PLAT)
+    note_html = ("<p class=muted style='font-size:13px'>%s</p>" % html.escape(note)) if note else ""
     rows = "".join(
         "<tr><td><code>%s</code>%s</td><td class=muted>created %s</td></tr>" % (
             html.escape(o["sid"]), " <span class=muted>(this one)</span>" if o["sid"] == sess["sid"] else "",
             _ago(o["created_at"])) for o in others)
     body = ("<div class=card><h1>You are %s</h1>"
-            "<p class=sub>Your session id — it ties every action you take to you:</p>"
-            "<p><span class=sid>%s</span></p>"
-            "<p class=muted style=font-size:13px>Next: spawn your private randomized lab from here "
-            "(coming in the next milestone). Your lab's actions will be logged under this session.</p>"
-            "<p style=margin-top:14px><a class='btn ghost' href=/logout>Switch identity</a></p></div>"
+            "<p class=sub>Your session id — it ties every action in your lab to you:</p>"
+            "<p><span class=sid>%s</span></p>%s%s"
+            "<p style=margin-top:14px><a class='btn ghost' href=%s/logout>Switch identity</a></p></div>"
             "<div class=card><h2>Your sessions (%d)</h2><table>"
             "<thead><tr><th>session id</th><th></th></tr></thead><tbody>%s</tbody></table></div>"
-            % (html.escape(sess["display_name"]), html.escape(sess["sid"]), len(others), rows))
+            % (html.escape(sess["display_name"]), html.escape(sess["sid"]), note_html, labhtml,
+               PLAT, len(others), rows))
     return _page("Your session", body,
-                 right="%s · <a href=/logout>switch</a>" % html.escape(sess["display_name"]))
+                 right="%s · <a href=%s/logout>switch</a>" % (html.escape(sess["display_name"]), PLAT))
 
 
 def _ago(ts):
     import time
     d = max(0, int(time.time()) - int(ts))
-    if d < 60:
-        return "%ds ago" % d
-    if d < 3600:
-        return "%dm ago" % (d // 60)
-    return "%dh ago" % (d // 3600)
+    return "%ds ago" % d if d < 60 else ("%dm ago" % (d // 60) if d < 3600 else "%dh ago" % (d // 3600))
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "cardinal-control"
+    protocol_version = "HTTP/1.1"
 
     def _sid(self):
-        raw = self.headers.get("Cookie", "")
         try:
-            return http.cookies.SimpleCookie(raw).get(COOKIE).value
+            return http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE).value
         except Exception:
             return None
 
     def _send(self, code, body, ctype="text/html; charset=utf-8", cookie=None):
-        data = body.encode("utf-8")
+        data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -146,32 +164,89 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    # --- the reverse proxy into a student's lab ---
+    def _proxy(self, sess):
+        lab = store.get_lab_for_student(sess["student_id"])
+        if not lab:
+            return self._redirect(PLAT + "/")
+        target = lab["url"] + self.path
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        body = self.rfile.read(length) if length else None
+        fwd = {}
+        for k in self.headers:
+            lk = k.lower()
+            if lk in _HOP or lk in ("host", "content-length", "accept-encoding"):
+                continue
+            fwd[k] = self.headers[k]
+        fwd["X-Cardinal-Student"] = sess["student_id"]     # trusted identity
+        fwd["X-Cardinal-Session"] = sess["sid"]
+        req = urllib.request.Request(target, data=body, method=self.command, headers=fwd)
+        try:
+            resp = _OPENER.open(req, timeout=40)
+        except urllib.error.HTTPError as e:
+            resp = e                                        # 3xx/4xx/5xx relayed as-is
+        except Exception as e:  # noqa: BLE001
+            return self._send(502, "lab unreachable: %s" % html.escape(str(e)),
+                              "text/plain; charset=utf-8")
+        status = getattr(resp, "status", None) or getattr(resp, "code", 200)
+        payload = resp.read()
+        self.send_response(status)
+        for k, v in resp.headers.items():
+            if k.lower() in _HOP or k.lower() in ("content-length", "content-encoding"):
+                continue
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(payload)
+
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/healthz":
+        if path == PLAT + "/healthz":
             return self._send(200, "ok\n", "text/plain; charset=utf-8")
-        if path == "/logout":
+        if path == PLAT + "/logout":
             sid = self._sid()
             if sid:
                 store.end_session(sid)
-            return self._redirect("/", cookie="%s=; Max-Age=0; Path=/; SameSite=Lax" % COOKIE)
+            return self._redirect(PLAT + "/", cookie="%s=; Max-Age=0; Path=/; SameSite=Lax" % COOKIE)
         sess = store.get_session(self._sid())
-        if path == "/me":
-            return self._send(200, me_page(sess)) if sess else self._redirect("/")
-        if path == "/":
-            return self._redirect("/me") if sess else self._send(200, select_page())
-        return self._send(404, "not found\n", "text/plain; charset=utf-8")
+        if path == PLAT or path == PLAT + "/" or path == PLAT + "/me":
+            return self._send(200, me_page(sess)) if sess else self._send(200, select_page())
+        # everything else is the lab, proxied
+        if not sess:
+            return self._redirect(PLAT + "/")
+        return self._proxy(sess)
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/join":
-            return self._send(404, "not found\n", "text/plain; charset=utf-8")
-        n = int(self.headers.get("Content-Length", "0") or "0")
-        form = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")) if n else {}
-        student_id = (form.get("student", [""])[0]).strip()
-        if not store.get_student(student_id):
-            return self._send(400, _page("Unknown", "<div class=card>Unknown student.</div>"))
-        sid = store.create_session(student_id)
-        self._redirect("/me", cookie="%s=%s; Path=/; HttpOnly; SameSite=Lax" % (COOKIE, sid))
+        path = self.path.split("?")[0]
+        sess = store.get_session(self._sid())
+        if path == PLAT + "/join":
+            n = int(self.headers.get("Content-Length", "0") or "0")
+            form = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")) if n else {}
+            student_id = (form.get("student", [""])[0]).strip()
+            if not store.get_student(student_id):
+                return self._send(400, _page("Unknown", "<div class=card>Unknown student.</div>"))
+            sid = store.create_session(student_id)
+            return self._redirect(PLAT + "/", cookie="%s=%s; Path=/; HttpOnly; SameSite=Lax" % (COOKIE, sid))
+        if path == PLAT + "/lab/start":
+            if not sess:
+                return self._redirect(PLAT + "/")
+            lab = store.get_lab_for_student(sess["student_id"])
+            if not lab:
+                try:
+                    info = orchestrator.spawn_lab(sess["student_id"])
+                    store.record_lab(info["lab_id"], sess["student_id"], info["url"], info["seed"])
+                except Exception as e:  # noqa: BLE001
+                    return self._send(200, me_page(sess, note="Spawn failed: %s" % e))
+            return self._redirect("/")
+        # everything else is the lab, proxied
+        if not sess:
+            return self._redirect(PLAT + "/")
+        return self._proxy(sess)
+
+    do_PUT = do_POST
+    do_DELETE = do_POST
+    do_HEAD = do_GET
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[control] %s - %s\n" % (self.address_string(), fmt % args))
@@ -180,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     store.init()
     srv = ThreadingHTTPServer((BIND, PORT), Handler)
-    sys.stderr.write("[control] lab platform on %s:%d  (%d students seeded)\n"
+    sys.stderr.write("[control] lab platform on %s:%d  (%d students)\n"
                      % (BIND, PORT, len(store.list_students())))
     try:
         srv.serve_forever()
