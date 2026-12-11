@@ -64,6 +64,7 @@ def after_request(resp):
             "path": (request.full_path[:-1] if request.full_path.endswith("?") else request.full_path),
             "route": request.endpoint,
             "client": _client(),
+            "actor": g.get("actor"),
             "status": resp.status_code,
             "input": {
                 "args": {k: request.args.getlist(k) for k in request.args},

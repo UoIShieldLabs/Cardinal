@@ -42,46 +42,74 @@ _MINTED = "CARDINAL_CONTROL_TOKEN" not in os.environ
 
 _SEED_RE = re.compile(r"^\d{1,9}$")
 
+STYLE = """
+:root{--bg:#f8f9f9;--card:#fff;--border:#e3e6e8;--border2:#d6d9dc;--ink:#232629;
+  --muted:#6a737c;--link:#0a95ff;--link2:#0074cc;--orange:#f48225}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.5 -apple-system,"Segoe UI",Arial,"Helvetica Neue",sans-serif}
+.topbar{position:sticky;top:0;height:50px;display:flex;align-items:center;gap:10px;background:#fff;
+  border-top:3px solid var(--orange);border-bottom:1px solid var(--border);padding:0 16px;
+  box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.brand{font-weight:600;font-size:18px;color:#222}.brand b{color:var(--orange)}
+.topbar .tool{color:var(--muted);font-size:13px}
+.wrap{max-width:720px;margin:0 auto;padding:26px 20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:20px 22px;margin-bottom:16px}
+h1{font-size:22px;font-weight:400;margin:0 0 4px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+label{display:block;font-weight:600;font-size:13px;margin:12px 0 2px}
+.hint{color:var(--muted);font-size:12px;font-weight:400;margin:0 0 6px}
+input,select{width:100%;padding:8px 10px;border:1px solid var(--border2);border-radius:4px;
+  font-size:14px;font-family:inherit;background:#fff;color:var(--ink)}
+.btn{display:inline-block;background:var(--link);color:#fff;border:1px solid var(--link2);
+  border-radius:4px;padding:9px 14px;font-size:14px;cursor:pointer;margin-top:16px}
+.btn:hover{background:var(--link2)}
+.flash{padding:10px 14px;border-radius:5px;margin-top:16px;font-size:13px}
+.flash.ok{background:#e6f3e6;border:1px solid #cfe8cf;color:#3c763d}
+.flash.err{background:#fdf2f2;border:1px solid #f3c6c6;color:#9b2c2c}
+.pane{background:#fffaf3;border:1px solid #ffe2bf;border-radius:5px;padding:10px 12px;margin-top:10px}
+.pane pre{margin:0;font:12px/1.5 Consolas,Monaco,monospace;white-space:pre-wrap;color:#3b2f2f}
+code{font:13px Consolas,Monaco,monospace;background:#f6f6f6;padding:1px 5px;border-radius:3px;color:#3b2f2f}
+.muted{color:var(--muted)}
+"""
+
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cardinal — Randomizer Control</title>
-<style>
-  body{{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1419;
-       color:#e6e6e6;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}}
-  .card{{background:#1a2029;border:1px solid #2b3442;border-radius:10px;padding:28px 32px;
-        width:420px;max-width:92vw;box-shadow:0 8px 40px rgba(0,0,0,.4)}}
-  h1{{font-size:18px;margin:0 0 4px}} .sub{{color:#8b97a7;font-size:13px;margin:0 0 20px}}
-  label{{display:block;font-size:12px;color:#8b97a7;margin:14px 0 4px}}
-  input{{width:100%;box-sizing:border-box;background:#0f1419;border:1px solid #2b3442;color:#e6e6e6;
-         border-radius:6px;padding:9px 11px;font-size:14px}}
-  button{{margin-top:20px;width:100%;background:#2f6feb;color:#fff;border:0;border-radius:6px;
-          padding:11px;font-size:15px;font-weight:600;cursor:pointer}}
-  button:hover{{background:#3a7bf2}}
-  .result{{margin-top:18px;padding:12px 14px;border-radius:6px;font-size:13px;white-space:pre-wrap;
-           font-family:ui-monospace,Menlo,monospace}}
-  .ok{{background:#11261a;border:1px solid #1f5133;color:#7ee2a8}}
-  .err{{background:#2a1416;border:1px solid #5a2026;color:#f0a0a0}}
-  code{{color:#9fc1ff}}
-</style></head><body>
-<div class="card">
-  <h1>Randomizer Control</h1>
-  <p class="sub">Reshuffle the range: new table/column names, data and secrets. The
-     attack methodology is unchanged.</p>
+<style>__STYLE__</style></head><body>
+<header class="topbar"><span class="brand">Cardinal <b>Q&amp;A</b></span>
+  <span class="tool">· Randomizer control</span></header>
+<div class="wrap"><div class="card">
+  <h1>Randomize the range</h1>
+  <p class="sub">Rebuild the database with new table/column names, data and secrets.
+     The attack methodology is unchanged; the recovered answers change each run.</p>
   <form method="post" action="/randomize">
     <label>Control token</label>
-    <input name="token" type="password" value="{token_val}" placeholder="instructor token" autofocus>
-    <label>Seed (optional — blank = random; a number reproduces that instance)</label>
-    <input name="seed" type="text" value="{seed_val}" placeholder="e.g. 4172">
-    <button type="submit">Randomize now</button>
+    <div class="hint">The instructor secret that guards this control.</div>
+    <input name="token" type="password" value="__TOKEN__" placeholder="instructor token" autofocus>
+    <label>Seed <span class="hint" style="display:inline">(optional)</span></label>
+    <div class="hint">Blank = a fresh random instance. A number reproduces that exact instance.</div>
+    <input name="seed" type="text" value="__SEED__" placeholder="e.g. 4172">
+    <button class="btn" type="submit">Randomize now</button>
   </form>
-  {result}
-</div></body></html>"""
+  __RESULT__
+</div></div></body></html>"""
 
 
 def _render(result_html="", token_val="", seed_val=""):
-    return PAGE.format(result=result_html, token_val=html.escape(token_val, quote=True),
-                       seed_val=html.escape(seed_val, quote=True))
+    return (PAGE.replace("__STYLE__", STYLE)
+                .replace("__TOKEN__", html.escape(token_val, quote=True))
+                .replace("__SEED__", html.escape(seed_val, quote=True))
+                .replace("__RESULT__", result_html))
+
+
+def _flash(kind, msg):
+    return '<div class="flash %s">%s</div>' % (kind, msg)
+
+
+def _pane(text):
+    return '<div class="pane"><pre>%s</pre></div>' % html.escape(text)
 
 
 def _run_randomize(seed):
@@ -124,38 +152,35 @@ class Handler(BaseHTTPRequestHandler):
 
         # Guard: constant-time token check. Fail closed.
         if not token or not hmac.compare_digest(token, TOKEN):
-            r = '<div class="result err">Rejected: invalid control token.</div>'
-            self._send(403, _render(r, token, seed_raw))
+            self._send(403, _render(_flash("err", "Rejected: invalid control token."),
+                                    token, seed_raw))
             return
 
         seed = None
         if seed_raw:
             if not _SEED_RE.match(seed_raw):
-                r = '<div class="result err">Seed must be digits only.</div>'
-                self._send(400, _render(r, token, seed_raw))
+                self._send(400, _render(_flash("err", "Seed must be digits only."),
+                                        token, seed_raw))
                 return
             seed = seed_raw
 
         try:
             rc, out, err = _run_randomize(seed)
         except subprocess.TimeoutExpired:
-            self._send(504, _render('<div class="result err">Randomize timed out.</div>',
-                                    token, seed_raw))
+            self._send(504, _render(_flash("err", "Randomize timed out."), token, seed_raw))
             return
         except Exception as e:  # noqa: BLE001 - surface any launcher failure
-            self._send(500, _render('<div class="result err">%s</div>' % html.escape(str(e)),
-                                    token, seed_raw))
+            self._send(500, _render(_flash("err", html.escape(str(e))), token, seed_raw))
             return
 
         if rc == 0:
-            new_seed = out.splitlines()[-1] if out else "?"
-            body = ("Instance rebuilt.\nseed = %s\nreproduce: ./randomize.sh --seed %s\n\n%s"
-                    % (new_seed, new_seed, err))
-            r = '<div class="result ok">%s</div>' % html.escape(body)
-            self._send(200, _render(r, token, new_seed))
+            new_seed = html.escape(out.splitlines()[-1] if out else "?")
+            r = (_flash("ok", "<b>Instance rebuilt.</b> seed = <code>%s</code> · reproduce with "
+                        "<code>./randomize.sh --seed %s</code>" % (new_seed, new_seed))
+                 + (_pane(err) if err else ""))
+            self._send(200, _render(r, token, out.splitlines()[-1] if out else ""))
         else:
-            body = "randomize.sh failed (exit %d)\n\n%s\n%s" % (rc, out, err)
-            r = '<div class="result err">%s</div>' % html.escape(body)
+            r = _flash("err", "randomize.sh failed (exit %d)." % rc) + _pane((out + "\n" + err).strip())
             self._send(500, _render(r, token, seed_raw))
 
     def log_message(self, fmt, *args):   # keep the token out of access logs
