@@ -1,0 +1,92 @@
+"""Control-plane store (P2) — students and sessions.
+
+SQLite (stdlib) so the control container needs no extra deps. Holds the
+predetermined student roster and the sessions bound to them. Identity lives at
+the student level; a student may have several sessions, all rolling up to them.
+Labs/submissions tables come in later milestones (P4/P5).
+"""
+import os
+import secrets
+import sqlite3
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("CARDINAL_CONTROL_DB") or os.path.join(HERE, "state", "control.db")
+
+# The predetermined roster (interim: select-identity, no auth yet).
+SEED_STUDENTS = [
+    ("alice", "Alice Carter"),
+    ("ben", "Ben Diaz"),
+    ("chloe", "Chloe Park"),
+    ("deepa", "Deepa Rao"),
+    ("evan", "Evan Li"),
+]
+
+
+def _conn():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    c = sqlite3.connect(DB_PATH)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    return c
+
+
+def init():
+    with _conn() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS students(
+            id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sessions(
+            sid TEXT PRIMARY KEY, student_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+            lab_id TEXT);
+        """)
+        if not c.execute("SELECT 1 FROM students LIMIT 1").fetchone():
+            c.executemany("INSERT INTO students(id, display_name) VALUES (?,?)", SEED_STUDENTS)
+
+
+def list_students():
+    with _conn() as c:
+        return [dict(r) for r in c.execute("SELECT id, display_name FROM students ORDER BY display_name")]
+
+
+def get_student(student_id):
+    with _conn() as c:
+        r = c.execute("SELECT id, display_name FROM students WHERE id=?", (student_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def create_session(student_id):
+    sid = "s-" + secrets.token_hex(4)
+    now = int(time.time())
+    with _conn() as c:
+        c.execute("INSERT INTO sessions(sid, student_id, created_at, last_seen) VALUES (?,?,?,?)",
+                  (sid, student_id, now, now))
+    return sid
+
+
+def get_session(sid):
+    """Return the session joined to its student (and touch last_seen), or None."""
+    if not sid:
+        return None
+    with _conn() as c:
+        r = c.execute("""SELECT s.sid, s.student_id, s.created_at, s.last_seen, s.lab_id,
+                                st.display_name
+                         FROM sessions s JOIN students st ON st.id = s.student_id
+                         WHERE s.sid=?""", (sid,)).fetchone()
+        if not r:
+            return None
+        c.execute("UPDATE sessions SET last_seen=? WHERE sid=?", (int(time.time()), sid))
+        return dict(r)
+
+
+def sessions_for_student(student_id):
+    with _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT sid, created_at, last_seen, lab_id FROM sessions WHERE student_id=? "
+            "ORDER BY created_at DESC", (student_id,))]
+
+
+def end_session(sid):
+    with _conn() as c:
+        c.execute("DELETE FROM sessions WHERE sid=?", (sid,))
