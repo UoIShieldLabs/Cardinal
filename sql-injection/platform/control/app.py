@@ -12,16 +12,22 @@ Stdlib only.
 """
 import html
 import http.cookies
+import json
 import os
+import shutil
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # platform/
+_PLATFORM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # platform/
+sys.path.insert(0, _PLATFORM)
+sys.path.insert(0, os.path.join(os.path.dirname(_PLATFORM), "randomizer"))  # randomizer/
 import orchestrator  # noqa: E402
 import store  # noqa: E402
+import grade  # noqa: E402
 
 PORT = int(os.environ.get("CARDINAL_CONTROL_APP_PORT", "8008"))
 BIND = os.environ.get("CARDINAL_CONTROL_APP_BIND", "0.0.0.0")
@@ -67,6 +73,10 @@ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
 th{color:var(--muted);font-weight:600;font-size:12px}
 code{font:12px Consolas,Monaco,monospace;background:#f6f6f6;padding:1px 5px;border-radius:3px}
+input[type=text],input:not([type]){width:100%;padding:8px 10px;border:1px solid var(--border2);border-radius:4px;font-size:14px}
+.pill{display:inline-block;border-radius:4px;padding:1px 7px;font-size:11px}
+.pill.easy{background:#e6f3e6;color:#3c763d}.pill.medium{background:#fff4e5;color:#b45f06}
+.pill.hard{background:#fdf2f2;color:#9b2c2c}
 """
 
 
@@ -106,7 +116,9 @@ def me_page(sess, note=""):
     others = store.sessions_for_student(sess["student_id"])
     if lab:
         labhtml = ("<p class=sub>Your private lab is running (seed <code>%s</code>).</p>"
-                   "<p><a class='btn lg' href=/>Open your lab &rarr;</a></p>" % html.escape(str(lab["seed"])))
+                   "<p><a class='btn lg' href=/>Open your lab &rarr;</a> "
+                   "<a class='btn ghost lg' href=%s/submit>Submit &amp; finish</a></p>"
+                   % (html.escape(str(lab["seed"])), PLAT))
     else:
         labhtml = ("<p class=sub>You don't have a lab yet. Spawning builds your own randomized "
                    "instance (takes up to a minute).</p>"
@@ -130,9 +142,55 @@ def me_page(sess, note=""):
 
 
 def _ago(ts):
-    import time
     d = max(0, int(time.time()) - int(ts))
     return "%ds ago" % d if d < 60 else ("%dm ago" % (d // 60) if d < 3600 else "%dh ago" % (d // 3600))
+
+
+def submit_page(sess):
+    fields = []
+    for t in grade.TARGETS:
+        fields.append(
+            "<div style=margin-bottom:12px><label style='font-weight:600;font-size:13px'>%s "
+            "<span class='pill %s'>%s</span></label>"
+            "<input name='%s' autocomplete=off placeholder='paste what you recovered (blank if none)'></div>"
+            % (html.escape(grade.TARGET_LABEL[t]), grade.DIFFICULTY[t], grade.DIFFICULTY[t], t))
+    body = ("<div class=card><h1>Submit your findings</h1>"
+            "<p class=sub>Enter the secrets you recovered. Submitting <b>snapshots your action log, "
+            "grades it, and ends your lab</b> — you won't be able to attack further.</p>"
+            "<form method=post action=%s/submit>%s"
+            "<button class='btn lg' type=submit>Submit &amp; finish</button> "
+            "<a class='btn ghost' href=%s/>Cancel</a></form></div>" % (PLAT, "".join(fields), PLAT))
+    return _page("Submit", body, right=html.escape(sess["display_name"]))
+
+
+_VERDICT = {"verified-in-band": ("verified · in-band", "#3c763d"),
+            "verified-blind": ("verified · blind", "#3c763d"),
+            "unverified": ("UNVERIFIED — no supporting steps", "#8a6d00"),
+            "unattributed": ("unattributed", "#8a6d00")}
+
+
+def report_page(sess, verdicts):
+    rows = []
+    for t in grade.TARGETS:
+        r = verdicts.get(t)
+        if not r:
+            continue
+        label, color = _VERDICT.get(r["verdict"], (r["verdict"], "#8a6d00"))
+        verdict_html = ("<span style='color:%s;font-weight:600'>%s</span>" % (color, html.escape(label))
+                        if r["correct"] else "<span class=muted>—</span>")
+        rows.append("<tr><td>%s</td><td><span class='pill %s'>%s</span></td><td>%s</td><td>%s</td>"
+                    "<td>%s</td></tr>" % (
+                        html.escape(grade.TARGET_LABEL[t]), r["difficulty"], r["difficulty"],
+                        "&#10003; correct" if r["correct"] else "&#10007; wrong", verdict_html,
+                        ("%.1fs · %d steps" % (r["elapsed_s"], len(r["steps"]))) if r["correct"] else "—"))
+    inner = ("".join(rows) or "<tr><td colspan=5 class=muted>No values submitted.</td></tr>")
+    body = ("<div class=card><h1>Submitted — lab closed</h1>"
+            "<p class=sub>Your action log was snapshotted and graded; your lab has been torn down. "
+            "The instructor sees your verdicts and your step-by-step trail.</p>"
+            "<table><thead><tr><th>target</th><th>difficulty</th><th></th><th>verdict</th>"
+            "<th>time · steps</th></tr></thead><tbody>%s</tbody></table>"
+            "<p style=margin-top:14px><a class='btn ghost' href=%s/>Back</a></p></div>" % (inner, PLAT))
+    return _page("Submitted", body, right=html.escape(sess["display_name"]))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -212,10 +270,44 @@ class Handler(BaseHTTPRequestHandler):
         sess = store.get_session(self._sid())
         if path == PLAT or path == PLAT + "/" or path == PLAT + "/me":
             return self._send(200, me_page(sess)) if sess else self._send(200, select_page())
+        if path == PLAT + "/submit":
+            if not sess:
+                return self._redirect(PLAT + "/")
+            return (self._send(200, submit_page(sess)) if store.get_lab_for_student(sess["student_id"])
+                    else self._redirect(PLAT + "/"))
         # everything else is the lab, proxied
         if not sess:
             return self._redirect(PLAT + "/")
         return self._proxy(sess)
+
+    def _finalize(self, sess, lab, form):
+        """Pull + snapshot the lab's logs, grade each submitted target logs-first,
+        record the submission, then tear the lab down."""
+        lab_shared = os.path.join(orchestrator.STATE, lab["lab_id"], "shared")
+        snap = os.path.join(os.path.dirname(store.DB_PATH), "submissions",
+                            sess["student_id"], str(int(time.time())))
+        try:
+            shutil.copytree(lab_shared, snap, dirs_exist_ok=True)
+        except Exception:  # noqa: BLE001
+            os.makedirs(snap, exist_ok=True)
+        try:
+            manifest = json.load(open(os.path.join(snap, "schema.json")))
+        except Exception:  # noqa: BLE001
+            manifest = {}
+        since_ms = int(lab.get("created_at") or 0) * 1000
+        trace_path = os.path.join(snap, "trace.jsonl")
+        verdicts = {}
+        for t in grade.TARGETS:
+            val = (form.get(t, [""])[0]).strip()
+            if val:
+                verdicts[t] = grade.grade(manifest, trace_path, sess["student_id"], val, t, since_ms)
+        store.record_submission(sess["student_id"], sess["sid"], lab["lab_id"], lab["seed"], snap, verdicts)
+        try:
+            orchestrator.destroy_lab(lab["lab_id"], keep_logs=False)
+        except Exception:  # noqa: BLE001
+            pass
+        store.remove_lab(sess["student_id"])
+        return verdicts
 
     def do_POST(self):
         path = self.path.split("?")[0]
@@ -239,6 +331,15 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:  # noqa: BLE001
                     return self._send(200, me_page(sess, note="Spawn failed: %s" % e))
             return self._redirect("/")
+        if path == PLAT + "/submit":
+            if not sess:
+                return self._redirect(PLAT + "/")
+            lab = store.get_lab_for_student(sess["student_id"])
+            if not lab:
+                return self._redirect(PLAT + "/")
+            n = int(self.headers.get("Content-Length", "0") or "0")
+            form = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")) if n else {}
+            return self._send(200, report_page(sess, self._finalize(sess, lab, form)))
         # everything else is the lab, proxied
         if not sess:
             return self._redirect(PLAT + "/")
