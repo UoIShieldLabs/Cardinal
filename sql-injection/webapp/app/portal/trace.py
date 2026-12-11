@@ -65,6 +65,7 @@ def after_request(resp):
             "route": request.endpoint,
             "client": _client(),
             "actor": g.get("actor"),
+            "session": g.get("actor_session"),
             "status": resp.status_code,
             "input": {
                 "args": {k: request.args.getlist(k) for k in request.args},

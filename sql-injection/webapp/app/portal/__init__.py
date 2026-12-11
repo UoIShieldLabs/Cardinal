@@ -88,16 +88,22 @@ def create_app():
         else:
             g.sanitize_on = request.cookies.get("sanitize") == "on"
 
-        # Actor handle for logs-first evaluation: ?who=<handle> sets it (persisted
-        # in a cookie), so every subsequent forum request is attributed to that
-        # attacker in the trace. The submission checker joins a submission to this
-        # handle's recorded step-by-step trail.
-        who = request.args.get("who")
-        if who is not None:
-            g.actor = who.strip()[:64]
-            g.actor_set = g.actor
+        # Actor identity for logs-first evaluation. The platform router injects
+        # X-Cardinal-Student / X-Cardinal-Session on every proxied request and the
+        # lab is reachable ONLY through it, so the student cannot forge them --
+        # this is the trusted attribution. For a standalone (non-platform) lab we
+        # fall back to the self-declared ?who= handle (cookie-persisted).
+        student = request.headers.get("X-Cardinal-Student")
+        if student:
+            g.actor = student.strip()[:64]
+            g.actor_session = (request.headers.get("X-Cardinal-Session") or "").strip()[:64]
         else:
-            g.actor = request.cookies.get("actor")
+            who = request.args.get("who")
+            if who is not None:
+                g.actor = who.strip()[:64]
+                g.actor_set = g.actor
+            else:
+                g.actor = request.cookies.get("actor")
 
     @app.context_processor
     def inject_helpers():

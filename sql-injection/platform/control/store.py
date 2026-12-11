@@ -40,6 +40,10 @@ def init():
             sid TEXT PRIMARY KEY, student_id TEXT NOT NULL,
             created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL,
             lab_id TEXT);
+        CREATE TABLE IF NOT EXISTS labs(
+            lab_id TEXT PRIMARY KEY, student_id TEXT UNIQUE NOT NULL,
+            url TEXT NOT NULL, seed TEXT, status TEXT NOT NULL,
+            created_at INTEGER NOT NULL);
         """)
         if not c.execute("SELECT 1 FROM students LIMIT 1").fetchone():
             c.executemany("INSERT INTO students(id, display_name) VALUES (?,?)", SEED_STUDENTS)
@@ -90,3 +94,28 @@ def sessions_for_student(student_id):
 def end_session(sid):
     with _conn() as c:
         c.execute("DELETE FROM sessions WHERE sid=?", (sid,))
+
+
+# --- labs (one per student) -------------------------------------------------
+def get_lab_for_student(student_id):
+    with _conn() as c:
+        r = c.execute("SELECT lab_id, student_id, url, seed, status, created_at "
+                      "FROM labs WHERE student_id=?", (student_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def record_lab(lab_id, student_id, url, seed, status="running"):
+    with _conn() as c:
+        c.execute("INSERT OR REPLACE INTO labs(lab_id, student_id, url, seed, status, created_at) "
+                  "VALUES (?,?,?,?,?,?)", (lab_id, student_id, url, str(seed), status, int(time.time())))
+
+
+def remove_lab(student_id):
+    with _conn() as c:
+        c.execute("DELETE FROM labs WHERE student_id=?", (student_id,))
+
+
+def list_labs():
+    with _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT lab_id, student_id, url, seed, status, created_at FROM labs ORDER BY created_at")]
