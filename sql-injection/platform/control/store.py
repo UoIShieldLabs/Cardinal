@@ -44,6 +44,10 @@ def init():
             lab_id TEXT PRIMARY KEY, student_id TEXT UNIQUE NOT NULL,
             url TEXT NOT NULL, seed TEXT, status TEXT NOT NULL,
             created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS submissions(
+            sub_id TEXT PRIMARY KEY, student_id TEXT NOT NULL, session_id TEXT,
+            lab_id TEXT, seed TEXT, submitted_at INTEGER NOT NULL,
+            snapshot_path TEXT, verdicts_json TEXT NOT NULL);
         """)
         if not c.execute("SELECT 1 FROM students LIMIT 1").fetchone():
             c.executemany("INSERT INTO students(id, display_name) VALUES (?,?)", SEED_STUDENTS)
@@ -119,3 +123,40 @@ def list_labs():
     with _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT lab_id, student_id, url, seed, status, created_at FROM labs ORDER BY created_at")]
+
+
+# --- submissions ------------------------------------------------------------
+def record_submission(student_id, session_id, lab_id, seed, snapshot_path, verdicts):
+    import json as _json
+    sub_id = "sub-" + secrets.token_hex(4)
+    with _conn() as c:
+        c.execute("INSERT INTO submissions(sub_id, student_id, session_id, lab_id, seed, "
+                  "submitted_at, snapshot_path, verdicts_json) VALUES (?,?,?,?,?,?,?,?)",
+                  (sub_id, student_id, session_id, lab_id, str(seed), int(time.time()),
+                   snapshot_path, _json.dumps(verdicts)))
+    return sub_id
+
+
+def submissions_for_student(student_id):
+    import json as _json
+    with _conn() as c:
+        rows = c.execute("SELECT * FROM submissions WHERE student_id=? ORDER BY submitted_at DESC",
+                         (student_id,)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["verdicts"] = _json.loads(d.pop("verdicts_json"))
+        out.append(d)
+    return out
+
+
+def all_submissions():
+    import json as _json
+    with _conn() as c:
+        rows = c.execute("SELECT * FROM submissions ORDER BY submitted_at DESC").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["verdicts"] = _json.loads(d.pop("verdicts_json"))
+        out.append(d)
+    return out
