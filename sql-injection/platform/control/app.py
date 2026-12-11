@@ -10,10 +10,12 @@ a session; starting spawns (or reuses) that student's private randomized lab.
 
 Stdlib only.
 """
+import hmac
 import html
 import http.cookies
 import json
 import os
+import secrets
 import shutil
 import sys
 import time
@@ -33,6 +35,9 @@ PORT = int(os.environ.get("CARDINAL_CONTROL_APP_PORT", "8008"))
 BIND = os.environ.get("CARDINAL_CONTROL_APP_BIND", "0.0.0.0")
 COOKIE = "cardinal_sid"
 PLAT = "/_platform"
+ADMIN_COOKIE = "cardinal_admin"
+ADMIN_TOKEN = os.environ.get("CARDINAL_ADMIN_TOKEN") or secrets.token_urlsafe(18)
+_ADMIN_MINTED = "CARDINAL_ADMIN_TOKEN" not in os.environ
 
 # Relay proxied responses faithfully, including the forum's own 3xx redirects.
 _OPENER = urllib.request.build_opener(type("_NR", (urllib.request.HTTPRedirectHandler,),
@@ -193,6 +198,107 @@ def report_page(sess, verdicts):
     return _page("Submitted", body, right=html.escape(sess["display_name"]))
 
 
+def admin_login_page(err=""):
+    e = "<p style='color:#9b2c2c;font-size:13px'>%s</p>" % html.escape(err) if err else ""
+    body = ("<div class=card><h1>Instructor console</h1><p class=sub>Enter the admin token.</p>"
+            "<form method=post action=%s/admin/login><input name=token type=password "
+            "placeholder='admin token' autofocus>"
+            "<p style=margin-top:12px><button class=btn type=submit>Enter</button></p></form>%s</div>"
+            % (PLAT, e))
+    return _page("Console", body)
+
+
+def _trail_table(steps, evidence):
+    ev = set(evidence or [])
+    rows = []
+    for i, s in enumerate(steps, 1):
+        hit = s.get("ts") in ev
+        pl = html.escape(json.dumps(s.get("payload") or {})) if s.get("payload") else "—"
+        sql = html.escape((s.get("sql") or "")[:200]) or "—"
+        rows.append("<tr%s><td>%d%s</td><td>%s %s</td><td><code>%s</code></td><td><code>%s</code></td></tr>"
+                    % (" style='background:#fffaf3'" if hit else "", i, " &#9733;" if hit else "",
+                       html.escape(s.get("method") or ""), html.escape(s.get("path") or ""), pl, sql))
+    if not rows:
+        return "<p class=muted>No attributed actions.</p>"
+    return ("<table><thead><tr><th>#</th><th>request</th><th>payload</th><th>SQL</th></tr></thead>"
+            "<tbody>%s</tbody></table>" % "".join(rows))
+
+
+def admin_dashboard():
+    students = store.list_students()
+    labs = {l["student_id"]: l for l in store.list_labs()}
+    by_student = {}
+    for s in store.all_submissions():
+        by_student.setdefault(s["student_id"], []).append(s)
+    rrows = []
+    for st in students:
+        sid = st["id"]
+        sess = store.sessions_for_student(sid)
+        lab = labs.get(sid)
+        ssubs = by_student.get(sid, [])
+        labcell = ("running <code>%s</code>" % html.escape(str(lab["seed"]))) if lab else "<span class=muted>—</span>"
+        vsum = "—"
+        if ssubs:
+            parts = ["%s %s" % ("&#10003;" if r["verdict"].startswith("verified") else "&#9888;",
+                                html.escape(t)) for t, r in ssubs[0]["verdicts"].items() if r.get("correct")]
+            vsum = ", ".join(parts) or "—"
+        rrows.append("<tr><td><a href=%s/admin/student/%s>%s</a></td><td>%d</td><td>%s</td>"
+                     "<td>%d</td><td>%s</td></tr>" % (PLAT, html.escape(sid),
+                     html.escape(st["display_name"]), len(sess), labcell, len(ssubs), vsum))
+    lrows = ["<tr><td>%s</td><td><code>%s</code></td><td>%s</td><td>%s</td>"
+             "<td><form method=post action=%s/admin/teardown style=margin:0>"
+             "<input type=hidden name=lab_id value='%s'>"
+             "<button class='btn ghost' type=submit>Teardown</button></form></td></tr>"
+             % (html.escape(sid), html.escape(lab["lab_id"]), html.escape(str(lab["seed"])),
+                _ago(lab["created_at"]), PLAT, html.escape(lab["lab_id"]))
+             for sid, lab in labs.items()]
+    lrows_html = "".join(lrows) or "<tr><td colspan=5 class=muted>No running labs.</td></tr>"
+    body = ("<div class=card><h1>Instructor console</h1>"
+            "<p class=sub>Who signed up, who's live, who submitted. "
+            "<a href=%s/admin/logout>sign out</a></p>"
+            "<table><thead><tr><th>student</th><th>sessions</th><th>lab</th><th>submissions</th>"
+            "<th>latest</th></tr></thead><tbody>%s</tbody></table></div>"
+            "<div class=card><h2>Running labs</h2><table><thead><tr><th>student</th><th>lab</th>"
+            "<th>seed</th><th>age</th><th></th></tr></thead><tbody>%s</tbody></table></div>"
+            % (PLAT, "".join(rrows), lrows_html))
+    return _page("Console", body, right="instructor")
+
+
+def admin_student_page(student_id):
+    st = store.get_student(student_id)
+    if not st:
+        return _page("Not found", "<div class=card>No such student.</div>")
+    sess = store.sessions_for_student(student_id)
+    subs = store.submissions_for_student(student_id)
+    sess_rows = "".join("<tr><td><code>%s</code></td><td class=muted>created %s</td></tr>"
+                        % (html.escape(s["sid"]), _ago(s["created_at"])) for s in sess) \
+        or "<tr><td colspan=2 class=muted>none</td></tr>"
+    blocks = []
+    for sub in subs:
+        vblocks = []
+        for t, r in sub["verdicts"].items():
+            if r.get("correct"):
+                label, color = _VERDICT.get(r["verdict"], (r["verdict"], "#8a6d00"))
+            else:
+                label, color = "incorrect value", "#9b2c2c"
+            vblocks.append("<h3 style='margin:14px 0 4px'>%s <span class='pill %s'>%s</span> &mdash; "
+                           "<span style='color:%s'>%s</span> <span class=muted style=font-size:12px>%s</span></h3>%s"
+                           % (html.escape(grade.TARGET_LABEL.get(t, t)), r.get("difficulty", ""),
+                              r.get("difficulty", ""), color, html.escape(label),
+                              ("%.1fs" % r["elapsed_s"]) if r.get("correct") else "",
+                              _trail_table(r.get("steps", []), r.get("evidence", []))))
+        blocks.append("<div class=card><h2>Submission %s</h2>"
+                      "<p class=muted style=font-size:12px>seed %s · %s · snapshot <code>%s</code></p>%s</div>"
+                      % (html.escape(sub["sub_id"]), html.escape(str(sub["seed"])), _ago(sub["submitted_at"]),
+                         html.escape(sub.get("snapshot_path") or ""),
+                         "".join(vblocks) or "<p class=muted>No values submitted.</p>"))
+    body = ("<div class=card><h1>%s</h1><p class=sub><a href=%s/admin>&larr; console</a></p>"
+            "<h2>Sessions (%d)</h2><table><tbody>%s</tbody></table></div>%s"
+            % (html.escape(st["display_name"]), PLAT, len(sess), sess_rows,
+               "".join(blocks) or "<div class=card><p class=muted>No submissions yet.</p></div>"))
+    return _page(st["display_name"], body, right="instructor")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "cardinal-control"
     protocol_version = "HTTP/1.1"
@@ -258,6 +364,51 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(payload)
 
+    # --- admin console (instructor) ---
+    def _is_admin(self):
+        try:
+            c = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get(ADMIN_COOKIE)
+            return c is not None and hmac.compare_digest(c.value, ADMIN_TOKEN)
+        except Exception:
+            return False
+
+    def _admin_get(self, path):
+        if path == PLAT + "/admin/logout":
+            return self._redirect(PLAT + "/admin",
+                                  cookie="%s=; Max-Age=0; Path=/; SameSite=Lax" % ADMIN_COOKIE)
+        if not self._is_admin():
+            return self._send(200, admin_login_page())
+        if path in (PLAT + "/admin", PLAT + "/admin/"):
+            return self._send(200, admin_dashboard())
+        if path.startswith(PLAT + "/admin/student/"):
+            return self._send(200, admin_student_page(urllib.parse.unquote(path.rsplit("/", 1)[-1])))
+        return self._send(404, "not found\n", "text/plain; charset=utf-8")
+
+    def _admin_post(self, path):
+        n = int(self.headers.get("Content-Length", "0") or "0")
+        form = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")) if n else {}
+        if path == PLAT + "/admin/login":
+            tok = (form.get("token", [""])[0]).strip()
+            if tok and hmac.compare_digest(tok, ADMIN_TOKEN):
+                return self._redirect(PLAT + "/admin",
+                                      cookie="%s=%s; Path=/; HttpOnly; SameSite=Lax" % (ADMIN_COOKIE, ADMIN_TOKEN))
+            return self._send(403, admin_login_page("Invalid token."))
+        if not self._is_admin():
+            return self._send(403, admin_login_page())
+        if path == PLAT + "/admin/teardown":
+            lab_id = (form.get("lab_id", [""])[0]).strip()
+            if lab_id:
+                try:
+                    orchestrator.destroy_lab(lab_id, keep_logs=False)
+                except Exception:  # noqa: BLE001
+                    pass
+                for l in store.list_labs():
+                    if l["lab_id"] == lab_id:
+                        store.remove_lab(l["student_id"])
+                        break
+            return self._redirect(PLAT + "/admin")
+        return self._send(404, "not found\n", "text/plain; charset=utf-8")
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == PLAT + "/healthz":
@@ -267,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             if sid:
                 store.end_session(sid)
             return self._redirect(PLAT + "/", cookie="%s=; Max-Age=0; Path=/; SameSite=Lax" % COOKIE)
+        if path.startswith(PLAT + "/admin"):
+            return self._admin_get(path)
         sess = store.get_session(self._sid())
         if path == PLAT or path == PLAT + "/" or path == PLAT + "/me":
             return self._send(200, me_page(sess)) if sess else self._send(200, select_page())
@@ -311,6 +464,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if path.startswith(PLAT + "/admin"):
+            return self._admin_post(path)
         sess = store.get_session(self._sid())
         if path == PLAT + "/join":
             n = int(self.headers.get("Content-Length", "0") or "0")
@@ -358,6 +513,10 @@ def main():
     srv = ThreadingHTTPServer((BIND, PORT), Handler)
     sys.stderr.write("[control] lab platform on %s:%d  (%d students)\n"
                      % (BIND, PORT, len(store.list_students())))
+    sys.stderr.write("[control] instructor console at %s/admin\n" % PLAT)
+    if _ADMIN_MINTED:
+        sys.stderr.write("[control] admin token (set CARDINAL_ADMIN_TOKEN to choose your own): %s\n"
+                         % ADMIN_TOKEN)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
