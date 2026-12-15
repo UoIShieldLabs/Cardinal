@@ -16,11 +16,11 @@ DB_PATH = os.environ.get("CARDINAL_CONTROL_DB") or os.path.join(HERE, "state", "
 
 # The predetermined roster (interim: select-identity, no auth yet).
 SEED_STUDENTS = [
-    ("alice", "Alice Carter"),
-    ("ben", "Ben Diaz"),
-    ("chloe", "Chloe Park"),
-    ("deepa", "Deepa Rao"),
-    ("evan", "Evan Li"),
+    ("owen", "Owen"),
+    ("saif", "Saif"),
+    ("tollan", "Tollan"),
+    ("gerardo", "Gerardo"),
+    ("brain", "Brain"),
 ]
 
 
