@@ -303,6 +303,15 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "cardinal-control"
     protocol_version = "HTTP/1.1"
 
+    def handle(self):
+        # Browsers hold keep-alive connections open and reset them when idle/closed;
+        # that surfaces as a benign ConnectionResetError/BrokenPipeError while reading
+        # or writing. Swallow it instead of dumping a traceback per reset.
+        try:
+            super().handle()
+        except (ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
+
     def _sid(self):
         try:
             return http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE).value
