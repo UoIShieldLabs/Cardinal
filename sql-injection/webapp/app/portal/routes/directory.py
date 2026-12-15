@@ -60,13 +60,20 @@ def feed():
         return redirect(url_for("auth.login"))
     conn = get_conn()
     try:
-        status = get_user_status(conn, user["id"])     # safe parameterized read
-        results, executed_sql = secondorder_lookup(conn, status)  # unsafe re-use
+        status = get_user_status(conn, user["id"])     # the user's STORED followed tags
+        if status:
+            # Second-order sink: the stored value is re-used here CONCATENATED
+            # (unsafe at use, though it was stored safely). The sink only exists
+            # once a value has actually been stored -- with nothing stored there is
+            # no re-use and no injectable query.
+            results, executed_sql = secondorder_lookup(conn, status)
+        else:
+            results, executed_sql = [], None
     finally:
         conn.close()
     trace.record_query(executed_sql, results)
     return render_template("search.html", active_nav="feed", term="",
-                           results=results, impl="second-order",
+                           results=results, impl=("second-order" if status else "feed"),
                            executed_sql=executed_sql)
 
 
@@ -211,6 +218,7 @@ def search():
     term, rejected = purify_server(raw_term, serversan)
 
     results, executed_sql = [], None
+    listing_sql = None
     conn = get_conn()
     try:
         if rejected:
@@ -224,13 +232,17 @@ def search():
             fn = SEARCH_IMPLS.get(impl, SEARCH_IMPLS["concat"])
             results, executed_sql = fn(conn, term, rasp_mode)
         else:
-            results, executed_sql = list_questions(conn)
+            # Benign default browse (no search term). Trace the query for the
+            # Inspector, but DON'T surface the "Query executed" SQL pane -- that
+            # pane is for when the user actually searches or attacks, not the
+            # plain landing/question list.
+            results, listing_sql = list_questions(conn)
     except RaspBlocked as blocked:
         return _rasp_blocked_page(blocked.verdict)
     finally:
         conn.close()
 
-    trace.record_query(executed_sql, results)
+    trace.record_query(executed_sql or listing_sql, results)
     return render_template(
         "search.html",
         active_nav="directory",
