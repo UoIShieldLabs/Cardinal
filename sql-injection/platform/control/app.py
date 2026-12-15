@@ -57,6 +57,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .brand{font-weight:600;font-size:18px;color:#222}.brand b{color:var(--orange)}
 .topbar .tool{color:var(--muted);font-size:13px}.topbar .right{margin-left:auto;font-size:13px}
 .wrap{max-width:680px;margin:0 auto;padding:26px 20px}
+.wrap.wide{max-width:1000px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:20px 22px;margin-bottom:16px}
 h1{font-size:22px;font-weight:400;margin:0 0 4px}
 h2{font-size:15px;font-weight:600;margin:0 0 12px}
@@ -82,16 +83,30 @@ input[type=text],input:not([type]){width:100%;padding:8px 10px;border:1px solid 
 .pill{display:inline-block;border-radius:4px;padding:1px 7px;font-size:11px}
 .pill.easy{background:#e6f3e6;color:#3c763d}.pill.medium{background:#fff4e5;color:#b45f06}
 .pill.hard{background:#fdf2f2;color:#9b2c2c}
+/* step-by-step trail */
+.trail{margin-top:8px}
+.step{padding:9px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:8px;background:#fff}
+.step.evi{border-color:#f0d58a;background:#fffaf3;border-left:3px solid var(--orange)}
+.step-head{display:flex;align-items:center;gap:8px;font-size:13px}
+.step-n{color:var(--muted);font-weight:600}
+.step-req{font:12px Consolas,Monaco,monospace;color:#3b4045}
+.step-status{color:var(--muted);font-size:12px}
+.evi-tag{margin-left:auto;background:var(--orange);color:#fff;font-size:11px;border-radius:3px;padding:1px 7px}
+.step-payload{margin-top:6px;font:12px Consolas,Monaco,monospace;color:#8a3b2f;word-break:break-all}
+.step-payload .k{color:var(--muted)}
+.step-sql{margin:6px 0 0;background:#f6f8fa;border:1px solid #e3e6e8;border-radius:5px;padding:8px 10px;overflow:auto}
+.step-sql code{font:12px/1.5 Consolas,Monaco,monospace;color:#23313a;white-space:pre-wrap;word-break:break-word}
 """
 
 
-def _page(title, body, right=""):
+def _page(title, body, right="", wide=False):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<title>%s — Cardinal Labs</title><style>%s</style></head><body>"
             "<header class=topbar><span class=brand>Cardinal <b>Labs</b></span>"
             "<span class=tool>· lab platform</span><span class=right>%s</span></header>"
-            "<div class=wrap>%s</div></body></html>" % (html.escape(title), STYLE, right, body))
+            "<div class='wrap%s'>%s</div></body></html>"
+            % (html.escape(title), STYLE, right, " wide" if wide else "", body))
 
 
 def _initials(name):
@@ -208,20 +223,37 @@ def admin_login_page(err=""):
     return _page("Console", body)
 
 
+def _fmt_payload(p):
+    """Flatten {"q": ["val"]} -> 'q = val  ·  id = ...' for readable display."""
+    parts = []
+    for k, v in (p or {}).items():
+        val = v[0] if isinstance(v, list) and v else v
+        parts.append("<span class=k>%s =</span> %s" % (html.escape(str(k)), html.escape(str(val))))
+    return "  &middot;  ".join(parts)
+
+
 def _trail_table(steps, evidence):
     ev = set(evidence or [])
-    rows = []
+    if not steps:
+        return "<p class=muted>No attributed actions on this instance.</p>"
+    out = []
     for i, s in enumerate(steps, 1):
         hit = s.get("ts") in ev
-        pl = html.escape(json.dumps(s.get("payload") or {})) if s.get("payload") else "—"
-        sql = html.escape((s.get("sql") or "")[:200]) or "—"
-        rows.append("<tr%s><td>%d%s</td><td>%s %s</td><td><code>%s</code></td><td><code>%s</code></td></tr>"
-                    % (" style='background:#fffaf3'" if hit else "", i, " &#9733;" if hit else "",
-                       html.escape(s.get("method") or ""), html.escape(s.get("path") or ""), pl, sql))
-    if not rows:
-        return "<p class=muted>No attributed actions.</p>"
-    return ("<table><thead><tr><th>#</th><th>request</th><th>payload</th><th>SQL</th></tr></thead>"
-            "<tbody>%s</tbody></table>" % "".join(rows))
+        payload = _fmt_payload(s.get("payload"))
+        sql = (s.get("sql") or "").strip()
+        head = ("<div class=step-head><span class=step-n>#%d</span>"
+                "<span class=step-req>%s %s</span>"
+                "<span class=step-status>&rarr; %s</span>%s</div>" % (
+                    i, html.escape(s.get("method") or ""),
+                    html.escape((s.get("path") or "").split("?")[0]),
+                    html.escape(str(s.get("status") or "")),
+                    "<span class=evi-tag>&#9733; extracted here</span>" if hit else ""))
+        pay = ("<div class=step-payload>%s</div>" % payload) if payload else ""
+        sqlb = ("<pre class=step-sql><code>%s</code></pre>"
+                % html.escape(sql[:1000])) if sql else ""
+        out.append("<div class='step%s'>%s%s%s</div>"
+                   % (" evi" if hit else "", head, pay, sqlb))
+    return "<div class=trail>%s</div>" % "".join(out)
 
 
 def admin_dashboard():
@@ -261,7 +293,7 @@ def admin_dashboard():
             "<div class=card><h2>Running labs</h2><table><thead><tr><th>student</th><th>lab</th>"
             "<th>seed</th><th>age</th><th></th></tr></thead><tbody>%s</tbody></table></div>"
             % (PLAT, "".join(rrows), lrows_html))
-    return _page("Console", body, right="instructor")
+    return _page("Console", body, right="instructor", wide=True)
 
 
 def admin_student_page(student_id):
@@ -296,7 +328,7 @@ def admin_student_page(student_id):
             "<h2>Sessions (%d)</h2><table><tbody>%s</tbody></table></div>%s"
             % (html.escape(st["display_name"]), PLAT, len(sess), sess_rows,
                "".join(blocks) or "<div class=card><p class=muted>No submissions yet.</p></div>"))
-    return _page(st["display_name"], body, right="instructor")
+    return _page(st["display_name"], body, right="instructor", wide=True)
 
 
 class Handler(BaseHTTPRequestHandler):
