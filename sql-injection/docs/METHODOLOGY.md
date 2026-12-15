@@ -81,7 +81,8 @@ SQL%' AND (SELECT SUBSTRING(<pw>,1,1) FROM <C> WHERE user_id=(SELECT id FROM <U>
 ```
 Walk position 1→N and byte value until each character is confirmed. (Hex-encode
 the username to avoid quotes.) This is the technique whose **effort scales with
-the password**, so it differs every instance — the point of the range.
+the password**, so it differs every instance — the point of the range. When the
+true and false pages look *identical*, use the **time-based variant (N)**.
 **Defense/twin:** parameterization; a RASP/WAF that blocks `SUBSTRING`/sub-selects.
 
 ## D. Numeric-context injection — *easy/medium* → recovers: UNION data, no quotes needed
@@ -175,6 +176,24 @@ Returns **all** users' keys, not just yours — injection used to defeat access 
 ```
 A realistic two-stage finding: privilege bypass *then* injection.
 **Defense/twin:** enforce the staff role **server-side** (not a client flag); bind the filter.
+
+## N. Time-based (timing) blind extraction — *hard* → recovers: a secret with no output and no visible true/false difference
+**Where:** `/search?q=` (or any concat sink). The time twin of C: when the page
+looks identical whether your condition is true or false, make the database
+**pause** on "true" and read each character from the response delay.
+**Method:** wrap the per-character test in `IF(<cond>, SLEEP(t), 0)` so a true
+condition sleeps `t` seconds:
+```
+# ~2s slower iff the 1st byte of user #1's password is 'a' (0x61)
+zzz' UNION SELECT IF((SELECT SUBSTRING(<pw>,1,1) FROM <C> WHERE user_id=1)=0x61,SLEEP(2),0),2,3,4,5,6,7-- -
+```
+Walk position 1→N and byte value, timing each request — a delayed response
+confirms the byte. (`SELECT SLEEP(t)` in a UNION fires once; the `IF(...)` form
+gives the per-character oracle; target any user via `user_id=` or a hex-encoded
+username.) This is the attack whose **effort scales with the secret**: the number
+of timed requests differs every instance because the password differs, so it
+can't be memorized — and the time-to-crack is exactly what the logs capture.
+**Defense/twin:** parameterization; a RASP/WAF that rejects `SLEEP`/`BENCHMARK`.
 
 ---
 
