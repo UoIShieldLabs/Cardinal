@@ -137,6 +137,7 @@ def tag_filter(name):
     numeric-context SQLi sink (the /search?id= twin, on a join)."""
     rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
     tag_id = request.args.get("id")      # numeric sink when present
+    id_supplied = tag_id is not None
     conn = get_conn()
     try:
         if tag_id is None:               # bare /tags/<name>: resolve id safely
@@ -152,8 +153,10 @@ def tag_filter(name):
     finally:
         conn.close()
     trace.record_query(sql, results)
+    # A bare tag link filters via a safe id lookup -- benign browse, no pane;
+    # only the user-supplied ?id= (the numeric sink) surfaces the SQL.
     return render_template("search.html", active_nav="tags", term="#" + name,
-                           results=results, impl="tag", executed_sql=sql)
+                           results=results, impl="tag", executed_sql=(sql if id_supplied else None))
 
 
 @bp.route("/users/<username>")
@@ -278,7 +281,8 @@ def config_lookup():
     """Public site-config lookup. ?key= names a setting; it is concatenated into
     the query, so it is a SQLi sink -- a direct path to secret settings (the
     maintenance flag, smtp password) once an attacker guesses or unions the rows."""
-    key = request.args.get("key", "site_name")
+    key_arg = request.args.get("key")        # explicit interaction with the lookup
+    key = key_arg if key_arg is not None else "site_name"
     rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
     conn = get_conn()
     try:
@@ -288,8 +292,10 @@ def config_lookup():
     finally:
         conn.close()
     trace.record_query(sql, rows)
+    # Only show the SQL pane when a key was actually looked up (the sink); the
+    # bare /config landing stays benign.
     return render_template("config.html", active_nav="", key=key,
-                           rows=rows, executed_sql=sql)
+                           rows=rows, executed_sql=(sql if key_arg is not None else None))
 
 
 @bp.route("/activity")
@@ -306,5 +312,7 @@ def activity():
     finally:
         conn.close()
     trace.record_query(sql, rows)
+    # Benign default feed (no ?user=) is a plain parameterized join -- don't show
+    # the SQL pane; only surface it when the ?user= sink is actually exercised.
     return render_template("activity.html", active_nav="activity",
-                           rows=rows, user=user or "", executed_sql=sql)
+                           rows=rows, user=user or "", executed_sql=(sql if user else None))
