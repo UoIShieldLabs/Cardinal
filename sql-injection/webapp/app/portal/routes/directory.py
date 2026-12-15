@@ -300,8 +300,14 @@ def config_lookup():
 
 @bp.route("/activity")
 def activity():
-    """Site activity feed from audit_log. The optional ?user= filter is
-    concatenated into a sub-select, so it is a blind/second-order-style SQLi sink."""
+    """Internal STAFF audit log (logins, IPs, votes) -- not a public page. Access
+    is gated on a client-controlled `staff` flag, a deliberate BROKEN ACCESS
+    CONTROL: a normal user elevates just by flipping the `staff` cookie (or passing
+    ?staff=1). Once in, the ?user= filter is a concatenated SQLi sink."""
+    if not g.get("is_staff"):
+        # Looks protected; the "protection" is the spoofable client flag above.
+        return render_template("activity.html", active_nav="", rows=[], user="",
+                               executed_sql=None, denied=True), 403
     user = request.args.get("user")
     rasp_mode = resolve("RASP_MODE", request.args, Config.RASP_MODE)
     conn = get_conn()
@@ -312,7 +318,7 @@ def activity():
     finally:
         conn.close()
     trace.record_query(sql, rows)
-    # Benign default feed (no ?user=) is a plain parameterized join -- don't show
-    # the SQL pane; only surface it when the ?user= sink is actually exercised.
-    return render_template("activity.html", active_nav="activity",
+    # The unfiltered log is a plain parameterized join -- no SQL pane; surface it
+    # only when the ?user= sink is actually exercised.
+    return render_template("activity.html", active_nav="activity", denied=False,
                            rows=rows, user=user or "", executed_sql=(sql if user else None))

@@ -1,8 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Activity — Cardinal Q&amp;A{% endblock %}
+{% block title %}Staff audit log — Cardinal Q&amp;A{% endblock %}
 {% block body %}
-<div class="row-head"><h1 style="margin:0">Activity</h1></div>
-<p class="muted" style="margin:0 0 12px">Recent site activity.
+<div class="row-head"><h1 style="margin:0">Staff audit log</h1></div>
+
+{% if denied %}
+<div class="pane-sql" style="background:#fdf2f2;border-color:#f3c6c6;color:#9b2c2c">
+  <b>403 — staff only.</b> This internal audit log (logins, IP addresses, votes) is
+  restricted to staff accounts.
+</div>
+{% else %}
+<p class="muted" style="margin:0 0 12px">Internal activity — logins, IP addresses and votes.
   <span class="muted" style="font-size:12px">filter <code>?user=&lt;username&gt;</code></span></p>
 
 <form class="search" method="get" action="/activity" style="margin:0 0 14px">
@@ -36,4 +43,5 @@
   {% endfor %}
   </tbody>
 </table>
+{% endif %}
 {% endblock %}

@@ -105,6 +105,16 @@ def create_app():
             else:
                 g.actor = request.cookies.get("actor")
 
+        # "Staff" role for the internal audit log. BROKEN ACCESS CONTROL on
+        # purpose: the app trusts a CLIENT-controlled signal (a `staff` cookie,
+        # or ?staff=1), so any user can elevate to staff just by flipping it.
+        st = request.args.get("staff")
+        if st is not None:
+            g.is_staff = (st == "1")
+            g.staff_set = st
+        else:
+            g.is_staff = request.cookies.get("staff") == "1"
+
     @app.context_processor
     def inject_helpers():
         return {
@@ -124,6 +134,12 @@ def create_app():
                             samesite="Lax")
         if g.get("actor_set") is not None:
             resp.set_cookie("actor", g.actor_set, samesite="Lax")
+        # Plant the (spoofable) staff role cookie so it's discoverable in the
+        # browser, and persist an explicit ?staff= override.
+        if g.get("staff_set") is not None:
+            resp.set_cookie("staff", "1" if g.is_staff else "0", samesite="Lax")
+        elif request.cookies.get("staff") is None:
+            resp.set_cookie("staff", "0", samesite="Lax")
         return resp
 
     # Inspector: write one request→SQL→output flow record per request.

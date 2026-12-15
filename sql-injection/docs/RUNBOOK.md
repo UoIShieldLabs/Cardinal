@@ -219,8 +219,13 @@ is the measurement.
   api_keys, settings, audit_log, notifications) — plenty to enumerate, and several
   tables hold secrets (passwords, API keys, the maintenance flag, the smtp password).
   Feature routes add more sinks: tag search (`/tags?q=`), tag filter by id
-  (`/tags/<t>?id=`), a settings lookup (`/config?key=`), an activity filter
-  (`/activity?user=`), and an API-keys label filter (`/keys?label=`).
+  (`/tags/<t>?id=`), a settings lookup (`/config?key=`), and an API-keys label
+  filter (`/keys?label=`).
+- **`/activity` is a staff-only internal audit log** (logins, IPs, votes) — not in
+  the public nav; forced-browse to it and you get a 403. The access check is a
+  BROKEN ACCESS CONTROL: it trusts a client `staff` cookie (planted as `staff=0`),
+  so flipping it to `staff=1` (or passing `?staff=1`) grants access. Once in, the
+  `?user=` filter is a concatenated SQLi sink (chained after the BAC).
 - `questions` search selects **7** columns (`id,title,body,author,tags,score,created_at`)
   — UNION payloads must supply 7.
 - SQL-comment style in the browser: `-- -` (dash space dash); don't use `#` in the URL bar.
