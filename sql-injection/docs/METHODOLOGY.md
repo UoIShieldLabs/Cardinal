@@ -1,20 +1,9 @@
 # Cardinal — SQL-Injection Attack Methodology
 
-A per-attack reference for the Cardinal range. Each instance **randomizes the
-table names, column names, and every secret** (passwords, the flag, API keys,
-SMTP password) — but the *methodology never changes*. So every attack here is
-written **discovery-first**: you first enumerate the real names for *your*
-instance, then exploit with what you found. The technique to "pull the admin
-password with a blind attack" is identical every run; only the names and the
-value differ, so there is nothing to memorize.
-
-Conventions:
-- The forum lives at the lab root (`/search`, `/login`, `/config`, …). In the
-  platform, you reach it through the control proxy; standalone, directly.
-- Payloads are shown for the **concatenated (vulnerable) path**, which is the
-  default. The SQL-comment terminator in a browser is `-- -` (dash-space-dash).
-- Each entry lists **difficulty** (easy / medium / hard), what it **recovers**,
-  and its **defense / safe twin**.
+Per-attack reference. Names (tables, columns) and secrets differ per instance, so
+every attack is **discovery-first**: enumerate the instance's names (Step 0), then
+exploit. Payloads use the default concatenated path; browser comment is `-- -`.
+Each entry gives its **difficulty**, what it **recovers**, and its **defense**.
 
 ---
 
